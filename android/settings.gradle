@@ -1,0 +1,7 @@
+rootProject.name = "H7SKER"
+include ':app'
+
+def capSettings = file('capacitor.settings.gradle')
+if (capSettings.exists()) {
+    apply from: capSettings
+}

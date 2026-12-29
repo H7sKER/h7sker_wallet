@@ -1,0 +1,747 @@
+/**
+ * Pure text generators for the downloadable H7SKER Android APK project archive.
+ * Contains detailed package.json, full Gradle scaffold, AndroidManifest permissions,
+ * signing config, native lib/ support, adaptive icon XML, ProGuard rules, and publish.yml.
+ */
+
+export const H7_APP_ID = 'com.h7sker.wallet';
+export const H7_APP_NAME = 'H7SKER';
+export const H7_VERSION_NAME = '1.0.0';
+export const H7_VERSION_CODE = 1;
+
+export interface AndroidProjectSpec {
+  path: string;
+  content: string;
+  executable?: boolean;
+}
+
+/** Merge the web app's raw package.json with full Android/Capacitor scripts and metadata. */
+export function buildDetailedPackageJson(rawPackageJson: string): string {
+  const parsed = JSON.parse(rawPackageJson) as {
+    name?: string;
+    version?: string;
+    type?: string;
+    scripts?: Record<string, string>;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+
+  const enhanced = {
+    name: 'h7sker',
+    private: true,
+    version: H7_VERSION_NAME,
+    description: 'H7SKER — Digital Coin & Legal Wallet Android App (Capacitor + Firebase)',
+    author: 'H7SKER',
+    license: 'UNLICENSED',
+    type: 'module',
+    engines: {
+      node: '>=20.0.0',
+      npm: '>=10.0.0',
+    },
+    keywords: ['h7sker', 'wallet', 'hhx', 'capacitor', 'android', 'apk', 'firebase'],
+    scripts: {
+      dev: 'vite --port=3000 --host=0.0.0.0',
+      build: 'vite build',
+      preview: 'vite preview',
+      lint: 'tsc --noEmit',
+      clean: 'rm -rf dist android/app/build',
+      'cap:sync': 'npx cap sync android',
+      'cap:add:android': 'npx cap add android',
+      'cap:open:android': 'npx cap open android',
+      'android:debug': 'npm run build && npx cap sync android && cd android && ./gradlew assembleDebug',
+      'android:release': 'npm run build && npx cap sync android && cd android && ./gradlew assembleRelease',
+      'android:bundle': 'npm run build && npx cap sync android && cd android && ./gradlew bundleRelease',
+      'apk:verify': 'unzip -l android/app/build/outputs/apk/release/app-release.apk',
+    },
+    dependencies: {
+      ...(parsed.dependencies ?? {}),
+      '@capacitor/android': '^6.1.2',
+      '@capacitor/app': '^6.0.1',
+      '@capacitor/core': '^6.1.2',
+      '@capacitor/haptics': '^6.0.1',
+      '@capacitor/splash-screen': '^6.0.2',
+      '@capacitor/status-bar': '^6.0.1',
+    },
+    devDependencies: {
+      ...(parsed.devDependencies ?? {}),
+      '@capacitor/cli': '^6.1.2',
+    },
+  };
+
+  return JSON.stringify(enhanced, null, 2) + '\n';
+}
+
+export const CAPACITOR_CONFIG_JSON = `{
+  "appId": "${H7_APP_ID}",
+  "appName": "${H7_APP_NAME}",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "backgroundColor": "#000000",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#000000",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "buildOptions": {
+      "releaseType": "APK"
+    }
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1200,
+      "backgroundColor": "#000000",
+      "androidSplashResourceName": "splash",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    },
+    "StatusBar": {
+      "style": "DARK",
+      "backgroundColor": "#000000",
+      "overlaysWebView": false
+    },
+    "Haptics": {
+      "enabled": true
+    }
+  }
+}
+`;
+
+export const ANDROID_BUILD_GRADLE = `// Top-level build file for H7SKER Android APK
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.5.0'
+        classpath 'com.google.gms:google-services:4.4.2'
+    }
+}
+
+apply from: "variables.gradle"
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        flatDir {
+            dirs "../capacitor-cordova-android-plugins/src/main/libs", "libs"
+        }
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}
+`;
+
+export const ANDROID_SETTINGS_GRADLE = `rootProject.name = "${H7_APP_NAME}"
+include ':app'
+
+def capSettings = file('capacitor.settings.gradle')
+if (capSettings.exists()) {
+    apply from: capSettings
+}
+`;
+
+export const ANDROID_GRADLE_PROPERTIES = `org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+android.useAndroidX=true
+android.enableJetifier=true
+android.nonTransitiveRClass=true
+`;
+
+export const ANDROID_VARIABLES_GRADLE = `ext {
+    minSdkVersion = 23
+    compileSdkVersion = 34
+    targetSdkVersion = 34
+    androidxActivityVersion = '1.9.1'
+    androidxAppCompatVersion = '1.7.0'
+    androidxCoordinatorLayoutVersion = '1.2.0'
+    androidxCoreVersion = '1.13.1'
+    androidxFragmentVersion = '1.8.2'
+    androidxBiometricVersion = '1.1.0'
+    coreSplashScreenVersion = '1.0.1'
+    androidxWebkitVersion = '1.11.0'
+    junitVersion = '4.13.2'
+    androidxJunitVersion = '1.2.1'
+    androidxEspressoCoreVersion = '3.6.1'
+    cordovaAndroidVersion = '10.1.1'
+}
+`;
+
+export const GRADLE_WRAPPER_PROPERTIES = `distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-all.zip
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists
+`;
+
+export const ANDROID_APP_BUILD_GRADLE = `apply plugin: 'com.android.application'
+
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+
+def envKeystorePath = System.getenv("KEYSTORE_PATH") ?: keystoreProps["storeFile"]
+def envKeystorePass = System.getenv("KEYSTORE_PASSWORD") ?: keystoreProps["storePassword"]
+def envKeyAlias = System.getenv("KEY_ALIAS") ?: keystoreProps["keyAlias"]
+def envKeyPass = System.getenv("KEY_PASSWORD") ?: keystoreProps["keyPassword"]
+
+android {
+    namespace "${H7_APP_ID}"
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "${H7_APP_ID}"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode ${H7_VERSION_CODE}
+        versionName "${H7_VERSION_NAME}"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+        }
+
+        aaptOptions {
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs', 'libs']
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Keep extracted native lib/<abi>/*.so files inside signed APK
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}', 'META-INF/DEPENDENCIES']
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (envKeystorePath != null && file("../" + envKeystorePath).exists()) {
+                storeFile file("../" + envKeystorePath)
+                storePassword envKeystorePass
+                keyAlias envKeyAlias
+                keyPassword envKeyPass
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            } else if (envKeystorePath != null && file(envKeystorePath).exists()) {
+                storeFile file(envKeystorePath)
+                storePassword envKeystorePass
+                keyAlias envKeyAlias
+                keyPassword envKeyPass
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            debuggable true
+        }
+        release {
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+repositories {
+    flatDir {
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    // Local custom .jar and .aar libraries
+    implementation fileTree(include: ['*.jar', '*.aar'], dir: 'libs')
+
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.biometric:biometric:$androidxBiometricVersion"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+
+    if (findProject(':capacitor-android') != null) {
+        implementation project(':capacitor-android')
+    }
+    if (findProject(':capacitor-cordova-android-plugins') != null) {
+        implementation project(':capacitor-cordova-android-plugins')
+    }
+
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+def capBuildFile = file('capacitor.build.gradle')
+if (capBuildFile.exists()) {
+    apply from: capBuildFile
+}
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.exists() && servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch (Exception e) {
+    logger.info("google-services.json not found; skipping Google Services plugin.")
+}
+`;
+
+export const ANDROID_MANIFEST_XML = `<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Core Network & Firebase -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- Biometric / Fingerprint Lock -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+
+    <!-- Haptics & Notifications -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Camera (QR Code) & Media / CSV Export -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+
+    <!-- Optional hardware features so app installs on all Android devices -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
+    <uses-feature android:name="android.hardware.biometrics" android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:exported="true"
+            android:label="@string/title_activity_main"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme.NoActionBarLaunch"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="@string/custom_url_scheme" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
+`;
+
+export const MAIN_ACTIVITY_JAVA = `package ${H7_APP_ID};
+
+import android.os.Bundle;
+import android.view.Window;
+import android.graphics.Color;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Window window = getWindow();
+        if (window != null) {
+            window.setStatusBarColor(Color.BLACK);
+            window.setNavigationBarColor(Color.BLACK);
+        }
+    }
+}
+`;
+
+export const PROGUARD_RULES = `# H7SKER ProGuard / R8 Rules
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,JavascriptInterface
+
+# Capacitor WebView & JS Bridges
+-keep class com.getcapacitor.** { *; }
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class * {
+    @com.getcapacitor.PluginMethod <methods>;
+}
+-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+
+# Biometric / Fingerprint
+-keep class androidx.biometric.** { *; }
+
+# Preserve custom local .jar / .aar libs
+-keep class com.h7sker.wallet.** { *; }
+-dontwarn com.google.firebase.**
+-dontwarn org.apache.cordova.**
+`;
+
+export const RES_STRINGS_XML = `<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">${H7_APP_NAME}</string>
+    <string name="title_activity_main">${H7_APP_NAME}</string>
+    <string name="package_name">${H7_APP_ID}</string>
+    <string name="custom_url_scheme">h7sker</string>
+</resources>
+`;
+
+export const RES_COLORS_XML = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="colorPrimary">#000000</color>
+    <color name="colorPrimaryDark">#000000</color>
+    <color name="colorAccent">#FFFFFF</color>
+    <color name="ic_launcher_background">#000000</color>
+</resources>
+`;
+
+export const RES_STYLES_XML = `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Theme.AppCompat.Light.DarkActionBar">
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryDark</item>
+        <item name="colorAccent">@color/colorAccent</item>
+        <item name="android:windowBackground">@color/colorPrimary</item>
+        <item name="android:statusBarColor">@color/colorPrimary</item>
+        <item name="android:navigationBarColor">@color/colorPrimary</item>
+    </style>
+
+    <style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:background">@null</item>
+        <item name="android:windowBackground">@color/colorPrimary</item>
+        <item name="android:statusBarColor">@color/colorPrimary</item>
+        <item name="android:navigationBarColor">@color/colorPrimary</item>
+    </style>
+
+    <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
+        <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/colorPrimary</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
+    </style>
+</resources>
+`;
+
+export const RES_FILE_PATHS_XML = `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="my_images" path="." />
+    <cache-path name="my_cache_images" path="." />
+    <files-path name="my_files" path="." />
+</paths>
+`;
+
+export const RES_IC_LAUNCHER_BG_XML = `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M0,0h108v108h-108z" />
+</vector>
+`;
+
+export const RES_ADAPTIVE_ICON_XML = `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+</adaptive-icon>
+`;
+
+export const ANDROID_LIBS_README = `Place any extra Java/Android .jar or .aar library files inside this folder (android/app/libs/).
+Gradle automatically compiles them via:
+    implementation fileTree(include: ['*.jar', '*.aar'], dir: 'libs')
+
+Place any native .so libraries inside android/app/src/main/jniLibs/<abi>/ (e.g., arm64-v8a/, armeabi-v7a/).
+They are packaged automatically into lib/<abi>/ inside the signed APK (useLegacyPackaging = true).
+`;
+
+export const ANDROID_GITIGNORE = `*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.jks
+*.keystore
+keystore.properties
+`;
+
+export const KEYSTORE_PROPERTIES_EXAMPLE = `# Copy to android/keystore.properties for local signed release builds
+# (Do NOT commit real passwords or keystores to public repos.)
+storeFile=h7sker-release.jks
+storePassword=CHANGE_ME
+keyAlias=h7sker
+keyPassword=CHANGE_ME
+`;
+
+export const GITHUB_PUBLISH_YML = `name: Publish H7SKER Signed APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 34 platform & build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web production bundle
+        run: npm run build
+
+      - name: Ensure Capacitor Android packages & sync project
+        run: |
+          if ! node -e "require('@capacitor/core')" >/dev/null 2>&1; then
+            npm install --no-save --legacy-peer-deps @capacitor/core@^6.1.2 @capacitor/cli@^6.1.2 @capacitor/android@^6.1.2
+          fi
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Ensure Gradle Wrapper JAR and permissions
+        working-directory: android
+        run: |
+          mkdir -p gradle/wrapper app/libs app/src/main/jniLibs
+          if [ ! -s gradle/wrapper/gradle-wrapper.jar ]; then
+            curl -sSL -o gradle/wrapper/gradle-wrapper.jar \\
+              https://raw.githubusercontent.com/gradle/gradle/v8.7.0/gradle/wrapper/gradle-wrapper.jar
+          fi
+          chmod +x gradlew
+
+      - name: Prepare Release Signing Keystore
+        env:
+          SECRET_KEYSTORE_BASE64: \${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: \${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: \${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_KEYSTORE_BASE64" ]; then
+            echo "$SECRET_KEYSTORE_BASE64" | base64 --decode > android/h7sker-release.jks
+            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> $GITHUB_ENV
+            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> $GITHUB_ENV
+            echo "Using repository signing keystore."
+          else
+            AUTO_PASS="h7sker-\${GITHUB_RUN_ID}"
+            keytool -genkeypair -v \\
+              -keystore android/h7sker-release.jks \\
+              -storetype PKCS12 \\
+              -keyalg RSA \\
+              -keysize 2048 \\
+              -validity 10000 \\
+              -alias h7sker \\
+              -storepass "$AUTO_PASS" \\
+              -keypass "$AUTO_PASS" \\
+              -dname "CN=H7SKER, OU=Mobile, O=H7SKER, L=Global, S=NA, C=US"
+            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
+            echo "KEY_ALIAS=h7sker" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
+            echo "Generated automatic release signing keystore for this build."
+          fi
+
+      - name: Build Signed Release APK & Debug APK
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease assembleDebug --stacktrace
+
+      - name: Stage & Verify Signed APK
+        run: |
+          mkdir -p release-output
+          cp android/app/build/outputs/apk/release/app-release.apk release-output/H7SKER-signed-release.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-output/H7SKER-debug.apk
+          APKSIGNER="$(ls -1 $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose release-output/H7SKER-signed-release.apk
+          echo "=== APK lib/ & asset entries ==="
+          unzip -l release-output/H7SKER-signed-release.apk | grep -E "lib/|classes|AndroidManifest|assets/public/index" || true
+          ls -lh release-output/
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: H7SKER-signed-release-apk
+          path: release-output/H7SKER-signed-release.apk
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: H7SKER-debug-apk
+          path: release-output/H7SKER-debug.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: H7SKER APK \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          body: |
+            Automated signed Android release build for **H7SKER** (\`com.h7sker.wallet\`).
+            - \`H7SKER-signed-release.apk\` — Signed release APK (install directly on Android)
+            - \`H7SKER-debug.apk\` — Debug APK
+          files: |
+            release-output/H7SKER-signed-release.apk
+            release-output/H7SKER-debug.apk
+          draft: false
+          prerelease: false
+          make_latest: true
+`;
+
+export const APK_BUILD_README_MD = `# H7SKER — Android APK Build & Auto-Publish
+
+1. Extract this ZIP and push all files (including \`.github/workflows/publish.yml\` and \`android/\`) to a GitHub repository (\`main\` branch).
+2. GitHub Actions automatically runs **Publish H7SKER Signed APK** (\`publish.yml\`), builds the web app, syncs Capacitor Android, signs the APK, verifies the signature & \`lib/\` entries, and publishes \`H7SKER-signed-release.apk\` + \`H7SKER-debug.apk\` in **Releases** and **Artifacts**.
+
+## Optional Persistent Signing Secrets
+Set these GitHub Repository Secrets for consistent upgrade signatures across releases:
+- \`KEYSTORE_BASE64\` — Base64-encoded \`.jks\` file
+- \`KEYSTORE_PASSWORD\` — Keystore password
+- \`KEY_ALIAS\` — Key alias
+- \`KEY_PASSWORD\` — Key password
+
+If omitted, \`publish.yml\` generates a 2048-bit RSA keystore automatically during CI.
+
+## Local Build
+\`\`\`bash
+npm install --legacy-peer-deps
+npm run build
+npx cap sync android
+cd android && ./gradlew assembleRelease assembleDebug
+\`\`\`
+`;
+
+export const ENV_EXAMPLE_TXT = `GEMINI_API_KEY="MY_GEMINI_API_KEY"
+APP_URL="MY_APP_URL"
+`;
+
+/** Complete list of static text files in the Android/Gradle/GitHub project scaffold. */
+export function getAndroidProjectFiles(): AndroidProjectSpec[] {
+  return [
+    { path: 'capacitor.config.json', content: CAPACITOR_CONFIG_JSON },
+    { path: '.github/workflows/publish.yml', content: GITHUB_PUBLISH_YML },
+    { path: 'APK_BUILD_README.md', content: APK_BUILD_README_MD },
+    { path: '.env.example', content: ENV_EXAMPLE_TXT },
+    { path: 'android/.gitignore', content: ANDROID_GITIGNORE },
+    { path: 'android/build.gradle', content: ANDROID_BUILD_GRADLE },
+    { path: 'android/settings.gradle', content: ANDROID_SETTINGS_GRADLE },
+    { path: 'android/gradle.properties', content: ANDROID_GRADLE_PROPERTIES },
+    { path: 'android/variables.gradle', content: ANDROID_VARIABLES_GRADLE },
+    { path: 'android/keystore.properties.example', content: KEYSTORE_PROPERTIES_EXAMPLE },
+    { path: 'android/gradle/wrapper/gradle-wrapper.properties', content: GRADLE_WRAPPER_PROPERTIES },
+    { path: 'android/app/build.gradle', content: ANDROID_APP_BUILD_GRADLE },
+    { path: 'android/app/proguard-rules.pro', content: PROGUARD_RULES },
+    { path: 'android/app/libs/README.txt', content: ANDROID_LIBS_README },
+    { path: 'android/app/libs/.gitkeep', content: '' },
+    { path: 'android/app/src/main/jniLibs/arm64-v8a/.gitkeep', content: '' },
+    { path: 'android/app/src/main/jniLibs/armeabi-v7a/.gitkeep', content: '' },
+    { path: 'android/app/src/main/jniLibs/x86_64/.gitkeep', content: '' },
+    { path: 'android/app/src/main/AndroidManifest.xml', content: ANDROID_MANIFEST_XML },
+    { path: 'android/app/src/main/java/com/h7sker/wallet/MainActivity.java', content: MAIN_ACTIVITY_JAVA },
+    { path: 'android/app/src/main/res/values/strings.xml', content: RES_STRINGS_XML },
+    { path: 'android/app/src/main/res/values/colors.xml', content: RES_COLORS_XML },
+    { path: 'android/app/src/main/res/values/styles.xml', content: RES_STYLES_XML },
+    { path: 'android/app/src/main/res/xml/file_paths.xml', content: RES_FILE_PATHS_XML },
+    { path: 'android/app/src/main/res/drawable/ic_launcher_background.xml', content: RES_IC_LAUNCHER_BG_XML },
+    { path: 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml', content: RES_ADAPTIVE_ICON_XML },
+    { path: 'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml', content: RES_ADAPTIVE_ICON_XML },
+  ];
+}

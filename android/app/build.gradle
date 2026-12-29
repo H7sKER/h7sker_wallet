@@ -1,0 +1,136 @@
+apply plugin: 'com.android.application'
+
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+
+def envKeystorePath = System.getenv("KEYSTORE_PATH") ?: keystoreProps["storeFile"]
+def envKeystorePass = System.getenv("KEYSTORE_PASSWORD") ?: keystoreProps["storePassword"]
+def envKeyAlias = System.getenv("KEY_ALIAS") ?: keystoreProps["keyAlias"]
+def envKeyPass = System.getenv("KEY_PASSWORD") ?: keystoreProps["keyPassword"]
+
+android {
+    namespace "com.h7sker.wallet"
+    compileSdk rootProject.ext.compileSdkVersion
+
+    defaultConfig {
+        applicationId "com.h7sker.wallet"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0.0"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
+        }
+
+        aaptOptions {
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ['src/main/jniLibs', 'libs']
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Keep extracted native lib/<abi>/*.so files inside signed APK
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += ['/META-INF/{AL2.0,LGPL2.1}', 'META-INF/DEPENDENCIES']
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (envKeystorePath != null && file("../" + envKeystorePath).exists()) {
+                storeFile file("../" + envKeystorePath)
+                storePassword envKeystorePass
+                keyAlias envKeyAlias
+                keyPassword envKeyPass
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            } else if (envKeystorePath != null && file(envKeystorePath).exists()) {
+                storeFile file(envKeystorePath)
+                storePassword envKeystorePass
+                keyAlias envKeyAlias
+                keyPassword envKeyPass
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            debuggable true
+        }
+        release {
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+repositories {
+    flatDir {
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    // Local custom .jar and .aar libraries
+    implementation fileTree(include: ['*.jar', '*.aar'], dir: 'libs')
+
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation "androidx.biometric:biometric:$androidxBiometricVersion"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
+
+    if (findProject(':capacitor-android') != null) {
+        implementation project(':capacitor-android')
+    }
+    if (findProject(':capacitor-cordova-android-plugins') != null) {
+        implementation project(':capacitor-cordova-android-plugins')
+    }
+
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+def capBuildFile = file('capacitor.build.gradle')
+if (capBuildFile.exists()) {
+    apply from: capBuildFile
+}
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.exists() && servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch (Exception e) {
+    logger.info("google-services.json not found; skipping Google Services plugin.")
+}

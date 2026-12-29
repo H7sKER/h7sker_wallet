@@ -1,0 +1,6 @@
+{
+  "name": "H7SKER Wallet",
+  "description": "HHX Coin digital wallet with instant username transfers, real-time receive notifications, Play Store-style redeem codes, Mono virtual cards, and admin controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

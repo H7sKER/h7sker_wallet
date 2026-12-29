@@ -1,0 +1,807 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  where,
+} from 'firebase/firestore';
+import {
+  ArrowDownLeft,
+  Bell,
+  CreditCard,
+  History,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  Send,
+  Settings,
+  Shield,
+} from 'lucide-react';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+  parseReadableError,
+  testConnection,
+} from './lib/firebase';
+import {
+  checkIsAdmin,
+  createWalletAccount,
+  fetchUserTransactions,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from './services/walletService';
+import type {
+  ActiveWalletMode,
+  AppView,
+  LegalWalletDoc,
+  NotificationDoc,
+  PrivateMonoCardDoc,
+  PublicProfileDoc,
+  TransactionDoc,
+  UserDoc,
+  WalletDoc,
+} from './types/wallet';
+import { LEGAL_CURRENCIES, type DisplayCurrency } from './utils/walletLogic';
+import { getBiometricState } from './utils/biometrics';
+import { playReceiveChime, playTap } from './utils/sound';
+import { AdminView } from './components/AdminView';
+import { AuthScreen, OnboardingScreen } from './components/AuthScreen';
+import { BiometricLockScreen } from './components/BiometricLockScreen';
+import { CardView } from './components/CardView';
+import { ConvertModal } from './components/ConvertModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { H7BrandMark } from './components/HHXLogo';
+import { HistoryView } from './components/HistoryView';
+import { OverviewView } from './components/OverviewView';
+import { QRReceiveModal } from './components/QRReceiveModal';
+import { NotificationDrawer, ReceiveBanner } from './components/ReceiveBanner';
+import { ReceiveView } from './components/ReceiveView';
+import { RedeemModal } from './components/RedeemModal';
+import { SendView } from './components/SendView';
+import { SettingsModal } from './components/SettingsModal';
+
+function H7SKERApp() {
+  const [authReady, setAuthReady] = useState(false);
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [userDoc, setUserDoc] = useState<UserDoc | null>(null);
+  const [wallet, setWallet] = useState<WalletDoc | null>(null);
+  const [legalWallet, setLegalWallet] = useState<LegalWalletDoc | null>(null);
+  const [activeWalletMode, setActiveWalletMode] = useState<ActiveWalletMode>('coin');
+  const [privateCard, setPrivateCard] = useState<PrivateMonoCardDoc | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [onboarding, setOnboarding] = useState(false);
+  const [onboardingBusy, setOnboardingBusy] = useState(false);
+  const [onboardingError, setOnboardingError] = useState<string | null>(null);
+
+  const [view, setView] = useState<AppView>('overview');
+  const [transactions, setTransactions] = useState<TransactionDoc[]>([]);
+  const [txLoading, setTxLoading] = useState(false);
+
+  const [notifications, setNotifications] = useState<NotificationDoc[]>([]);
+  const [activeBanner, setActiveBanner] = useState<NotificationDoc | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [redeemModalOpen, setRedeemModalOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [convertModalOpen, setConvertModalOpen] = useState(false);
+  const [quickSendTarget, setQuickSendTarget] = useState<PublicProfileDoc | null>(null);
+
+  const [currency, setCurrency] = useState<DisplayCurrency>(() => {
+    try {
+      const saved = localStorage.getItem('h7sker_currency') as DisplayCurrency | null;
+      if (saved && saved in LEGAL_CURRENCIES) return saved;
+    } catch {
+      // Ignore
+    }
+    return 'USD';
+  });
+
+  const [privacyDefault, setPrivacyDefault] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('h7sker_privacy') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const [pinHash, setPinHash] = useState<string | null>(null);
+  const [requirePinOnOpen, setRequirePinOnOpen] = useState(false);
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [appLocked, setAppLocked] = useState(false);
+  const lockCheckedRef = useRef(false);
+
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const initialNotifLoadRef = useRef(true);
+
+  useEffect(() => {
+    testConnection();
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFbUser(user);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const loadUserTransactions = useCallback(async (uid: string) => {
+    setTxLoading(true);
+    try {
+      const list = await fetchUserTransactions(uid);
+      setTransactions(list);
+    } catch {
+      // Errors logged via handleFirestoreError
+    } finally {
+      setTxLoading(false);
+    }
+  }, []);
+
+  const loadUserAccount = useCallback(
+    async (user: User) => {
+      setProfileLoading(true);
+      setAuthError(null);
+      try {
+        const [uSnap, adminFlag] = await Promise.all([
+          getDoc(doc(db, 'users', user.uid)),
+          checkIsAdmin(user.uid, user.email, user.emailVerified),
+        ]);
+        setIsAdmin(adminFlag);
+
+        if (!uSnap.exists()) {
+          setUserDoc(null);
+          setWallet(null);
+          setLegalWallet(null);
+          setPrivateCard(null);
+          setOnboarding(true);
+          return;
+        }
+
+        const uData = uSnap.data() as UserDoc;
+        setUserDoc(uData);
+        setOnboarding(false);
+        await loadUserTransactions(user.uid);
+      } catch (err) {
+        setAuthError(parseReadableError(err, 'Unable to load wallet.'));
+      } finally {
+        setProfileLoading(false);
+      }
+    },
+    [loadUserTransactions]
+  );
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!fbUser) {
+      setUserDoc(null);
+      setWallet(null);
+      setLegalWallet(null);
+      setActiveWalletMode('coin');
+      setPrivateCard(null);
+      setIsAdmin(false);
+      setOnboarding(false);
+      setTransactions([]);
+      setNotifications([]);
+      setActiveBanner(null);
+      setAppLocked(false);
+      lockCheckedRef.current = false;
+      seenNotifIdsRef.current.clear();
+      initialNotifLoadRef.current = true;
+      return;
+    }
+    loadUserAccount(fbUser);
+  }, [authReady, fbUser, loadUserAccount]);
+
+  const activeUid = userDoc?.uid;
+  const activeCardNumber = userDoc?.primaryCardNumber;
+
+  // Load device lock & security prefs once per authenticated UID
+  useEffect(() => {
+    if (!activeUid) {
+      setPinHash(null);
+      setRequirePinOnOpen(false);
+      setBiometricEnabled(false);
+      return;
+    }
+    try {
+      const savedPin = localStorage.getItem(`h7sker_pin_${activeUid}`);
+      const pinOpen = localStorage.getItem(`h7sker_pin_open_${activeUid}`) === 'true';
+      const bio = getBiometricState(activeUid).enabled;
+      setPinHash(savedPin);
+      setRequirePinOnOpen(pinOpen);
+      setBiometricEnabled(bio);
+
+      if (!lockCheckedRef.current && (bio || (savedPin && pinOpen))) {
+        setAppLocked(true);
+      }
+      lockCheckedRef.current = true;
+    } catch {
+      setPinHash(null);
+    }
+  }, [activeUid]);
+
+  // Live Coin Wallet listener
+  useEffect(() => {
+    if (!authReady || !activeUid) return;
+    const path = `wallets/${activeUid}`;
+    const unsub = onSnapshot(
+      doc(db, 'wallets', activeUid),
+      (snap) => {
+        if (snap.exists()) {
+          setWallet(snap.data() as WalletDoc);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, path)
+    );
+    return unsub;
+  }, [authReady, activeUid]);
+
+  // Live Legal Wallet listener (does NOT exist until created inside Settings)
+  useEffect(() => {
+    if (!authReady || !activeUid) return;
+    const path = `legal_wallets/${activeUid}`;
+    const unsub = onSnapshot(
+      doc(db, 'legal_wallets', activeUid),
+      (snap) => {
+        if (snap.exists()) {
+          setLegalWallet(snap.data() as LegalWalletDoc);
+        } else {
+          setLegalWallet(null);
+          setActiveWalletMode('coin');
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, path)
+    );
+    return unsub;
+  }, [authReady, activeUid]);
+
+  // Live private Mono card listener
+  useEffect(() => {
+    if (!authReady || !activeUid || !activeCardNumber) return;
+    const path = `users/${activeUid}/private_cards/${activeCardNumber}`;
+    const unsub = onSnapshot(
+      doc(db, 'users', activeUid, 'private_cards', activeCardNumber),
+      (snap) => {
+        if (snap.exists()) {
+          setPrivateCard(snap.data() as PrivateMonoCardDoc);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, path)
+    );
+    return unsub;
+  }, [authReady, activeUid, activeCardNumber]);
+
+  // Live notifications listener
+  useEffect(() => {
+    if (!authReady || !activeUid) return;
+    const q = query(
+      collection(db, 'notifications'),
+      where('recipientUid', '==', activeUid),
+      orderBy('createdAt', 'desc'),
+      limit(25)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const docs = snap.docs.map((d) => d.data() as NotificationDoc);
+        setNotifications(docs);
+
+        if (initialNotifLoadRef.current) {
+          initialNotifLoadRef.current = false;
+          docs.forEach((n) => seenNotifIdsRef.current.add(n.notifId));
+          const latestUnread = docs.find((n) => !n.read);
+          if (latestUnread) {
+            setActiveBanner(latestUnread);
+          }
+          return;
+        }
+
+        const freshUnread = docs.find(
+          (n) => !n.read && !seenNotifIdsRef.current.has(n.notifId)
+        );
+        docs.forEach((n) => seenNotifIdsRef.current.add(n.notifId));
+
+        if (freshUnread) {
+          setActiveBanner(freshUnread);
+          playReceiveChime();
+          loadUserTransactions(activeUid);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+    );
+    return unsub;
+  }, [authReady, activeUid, loadUserTransactions]);
+
+  const handleGoogleSignIn = async () => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(parseReadableError(err, 'Sign-in cancelled.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut(auth);
+    setView('overview');
+  };
+
+  const handleCreateWallet = async (displayName: string, username: string) => {
+    if (!fbUser || !fbUser.email) {
+      setOnboardingError('Sign in required.');
+      return;
+    }
+    setOnboardingBusy(true);
+    setOnboardingError(null);
+    try {
+      const created = await createWalletAccount({
+        uid: fbUser.uid,
+        email: fbUser.email,
+        displayName,
+        rawUsername: username,
+      });
+      setUserDoc(created.user);
+      setWallet(created.wallet);
+      setPrivateCard(created.privateCard);
+      setOnboarding(false);
+      setView('overview');
+    } catch (err) {
+      setOnboardingError(parseReadableError(err, 'Setup failed.'));
+    } finally {
+      setOnboardingBusy(false);
+    }
+  };
+
+  const handleDismissBanner = async () => {
+    const current = activeBanner;
+    setActiveBanner(null);
+    if (current && !current.read) {
+      await markNotificationRead(current.notifId).catch(() => {});
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    const unreadIds = notifications.filter((n) => !n.read).map((n) => n.notifId);
+    await markAllNotificationsRead(unreadIds).catch(() => {});
+    setActiveBanner(null);
+  };
+
+  const handleMarkOneRead = async (id: string) => {
+    await markNotificationRead(id).catch(() => {});
+    if (activeBanner?.notifId === id) setActiveBanner(null);
+  };
+
+  if (!authReady || (fbUser && profileLoading)) {
+    return (
+      <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center gap-4">
+        <H7BrandMark size={44} />
+        <p className="font-mono text-xs uppercase tracking-[0.2em] text-neutral-500">H7SKER</p>
+      </div>
+    );
+  }
+
+  if (!fbUser) {
+    return (
+      <AuthScreen
+        onGoogleSignIn={handleGoogleSignIn}
+        signingIn={signingIn}
+        error={authError}
+      />
+    );
+  }
+
+  if (onboarding || !userDoc || !wallet) {
+    return (
+      <OnboardingScreen
+        email={fbUser.email ?? ''}
+        initialDisplayName={fbUser.displayName ?? ''}
+        onCreateWallet={handleCreateWallet}
+        onSignOut={handleSignOut}
+        submitting={onboardingBusy}
+        error={onboardingError || authError}
+      />
+    );
+  }
+
+  if (appLocked) {
+    return (
+      <BiometricLockScreen
+        uid={userDoc.uid}
+        username={userDoc.username}
+        hasBiometric={biometricEnabled}
+        hasPin={Boolean(pinHash)}
+        pinHash={pinHash ?? ''}
+        onUnlock={() => setAppLocked(false)}
+      />
+    );
+  }
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const navItems: { id: AppView; label: string; icon: typeof LayoutDashboard }[] = [
+    { id: 'overview', label: 'Wallet', icon: LayoutDashboard },
+    { id: 'send', label: 'Send', icon: Send },
+    { id: 'receive', label: 'Receive', icon: ArrowDownLeft },
+    { id: 'card', label: 'Mono', icon: CreditCard },
+    { id: 'history', label: 'Ledger', icon: History },
+    ...(isAdmin ? [{ id: 'admin' as AppView, label: 'Admin', icon: Shield }] : []),
+  ];
+
+  const pageTitle: Record<AppView, string> = {
+    overview: activeWalletMode === 'legal' && legalWallet ? `Legal · ${legalWallet.currency}` : 'Coin Wallet',
+    send: 'Send',
+    receive: 'Receive',
+    card: 'Mono Card',
+    history: 'Ledger',
+    admin: 'Admin',
+  };
+
+  return (
+    <div className="min-h-screen bg-black text-white flex">
+      {activeBanner && (
+        <ReceiveBanner
+          notification={activeBanner}
+          onDismiss={handleDismissBanner}
+          onOpenHistory={() => {
+            handleDismissBanner();
+            setView('history');
+          }}
+        />
+      )}
+
+      {/* Desktop Pure Black Sidebar */}
+      <aside className="hidden lg:flex flex-col w-64 shrink-0 bg-neutral-950 border-r border-white/10 p-5 justify-between sticky top-0 h-screen">
+        <div className="space-y-8">
+          <div className="flex items-center gap-2.5 px-2">
+            <H7BrandMark size={32} />
+            <span className="font-display font-extrabold text-lg tracking-tight text-white whitespace-nowrap">
+              H7SKER
+            </span>
+          </div>
+
+          <nav aria-label="Primary navigation" className="space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = view === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setView(item.id);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-white text-black'
+                      : 'text-neutral-400 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="space-y-3 border-t border-white/10 pt-4">
+          <div className="px-2">
+            <div className="font-display font-bold text-sm text-white truncate">
+              {userDoc.displayName}
+            </div>
+            <div className="font-mono text-xs text-neutral-500 truncate">
+              @{userDoc.username}
+              {isAdmin ? ' · ADMIN' : ''}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              setSettingsModalOpen(true);
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+          >
+            <Settings className="w-4 h-4" />
+            Settings
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playTap();
+              handleSignOut();
+            }}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            Sign out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-10">
+        <header className="sticky top-0 z-30 h-16 px-4 sm:px-8 bg-black/90 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="lg:hidden shrink-0">
+              <H7BrandMark size={28} />
+            </div>
+            <h1 className="font-display text-lg sm:text-xl font-extrabold tracking-tight text-white truncate">
+              {pageTitle[view]}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {(biometricEnabled || pinHash) && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  setAppLocked(true);
+                }}
+                aria-label="Lock wallet"
+                className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setSettingsModalOpen(true);
+              }}
+              aria-label="Settings"
+              className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setDrawerOpen(true);
+              }}
+              aria-label={`Alerts (${unreadCount})`}
+              className="relative inline-flex items-center justify-center min-w-[40px] min-h-[40px] px-3 rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-white transition-colors cursor-pointer"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="ml-1.5 font-mono text-xs font-bold text-white">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </header>
+
+        <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-8 py-6 sm:py-8">
+          {view === 'overview' && (
+            <OverviewView
+              uid={userDoc.uid}
+              username={userDoc.username}
+              wallet={wallet}
+              legalWallet={legalWallet}
+              activeMode={activeWalletMode}
+              card={privateCard}
+              transactions={transactions}
+              currency={currency}
+              defaultHidden={privacyDefault}
+              onSwitchMode={setActiveWalletMode}
+              onNavigate={setView}
+              onOpenRedeemModal={() => setRedeemModalOpen(true)}
+              onOpenQRModal={() => setQrModalOpen(true)}
+              onOpenSettingsModal={() => setSettingsModalOpen(true)}
+              onOpenConvertModal={() => setConvertModalOpen(true)}
+              onQuickSend={(recipient) => {
+                setQuickSendTarget(recipient);
+                setView('send');
+              }}
+            />
+          )}
+          {view === 'send' && (
+            <SendView
+              currentUid={userDoc.uid}
+              currentUsername={userDoc.username}
+              wallet={wallet}
+              transactions={transactions}
+              currency={currency}
+              pinHash={pinHash}
+              preselectedRecipient={quickSendTarget}
+              onClearPreselected={() => setQuickSendTarget(null)}
+              onSuccess={() => loadUserTransactions(userDoc.uid)}
+            />
+          )}
+          {view === 'receive' && (
+            <ReceiveView
+              currentUid={userDoc.uid}
+              currentUsername={userDoc.username}
+              ownCard={privateCard}
+              onOpenRedeemModal={() => setRedeemModalOpen(true)}
+              onOpenQRModal={() => setQrModalOpen(true)}
+              onSuccess={() => loadUserTransactions(userDoc.uid)}
+            />
+          )}
+          {view === 'card' && (
+            <CardView
+              uid={userDoc.uid}
+              username={userDoc.username}
+              card={privateCard}
+              onCardUpdated={() => {}}
+            />
+          )}
+          {view === 'history' && (
+            <HistoryView
+              currentUid={userDoc.uid}
+              transactions={transactions}
+              currency={currency}
+              loading={txLoading}
+            />
+          )}
+          {view === 'admin' && isAdmin && (
+            <AdminView
+              adminUid={userDoc.uid}
+              adminUsername={userDoc.username}
+              onWalletUpdated={() => loadUserTransactions(userDoc.uid)}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        aria-label="Mobile navigation"
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-neutral-950/95 backdrop-blur-md border-t border-white/10 grid ${
+          isAdmin ? 'grid-cols-6' : 'grid-cols-5'
+        } items-center`}
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = view === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                playTap();
+                setView(item.id);
+              }}
+              className={`flex flex-col items-center justify-center h-full gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
+                active ? 'text-white' : 'text-neutral-500'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="truncate max-w-full px-1">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <NotificationDrawer
+        open={drawerOpen}
+        notifications={notifications}
+        onClose={() => setDrawerOpen(false)}
+        onMarkAllRead={handleMarkAllRead}
+        onMarkOneRead={handleMarkOneRead}
+      />
+
+      <RedeemModal
+        open={redeemModalOpen}
+        uid={userDoc.uid}
+        username={userDoc.username}
+        email={userDoc.email}
+        currentBalanceUnits={wallet.balanceUnits}
+        currency={currency}
+        onClose={() => setRedeemModalOpen(false)}
+        onRedeemed={() => loadUserTransactions(userDoc.uid)}
+      />
+
+      <QRReceiveModal
+        open={qrModalOpen}
+        username={userDoc.username}
+        displayName={userDoc.displayName}
+        cardNumber={privateCard?.cardNumber}
+        onClose={() => setQrModalOpen(false)}
+      />
+
+      {legalWallet && (
+        <ConvertModal
+          open={convertModalOpen}
+          uid={userDoc.uid}
+          username={userDoc.username}
+          coinBalanceUnits={wallet.balanceUnits}
+          legalWallet={legalWallet}
+          onClose={() => setConvertModalOpen(false)}
+          onConverted={() => loadUserTransactions(userDoc.uid)}
+        />
+      )}
+
+      <SettingsModal
+        open={settingsModalOpen}
+        uid={userDoc.uid}
+        username={userDoc.username}
+        email={userDoc.email}
+        legalWallet={legalWallet}
+        currency={currency}
+        hasPin={Boolean(pinHash)}
+        requirePinOnOpen={requirePinOnOpen}
+        biometricEnabled={biometricEnabled}
+        privacyDefault={privacyDefault}
+        transactions={transactions}
+        onClose={() => setSettingsModalOpen(false)}
+        onChangeCurrency={(next) => {
+          setCurrency(next);
+          try {
+            localStorage.setItem('h7sker_currency', next);
+          } catch {
+            // Ignore
+          }
+        }}
+        onLegalWalletCreated={(created) => {
+          setLegalWallet(created);
+          setActiveWalletMode('legal');
+        }}
+        onPinUpdated={(nextHash) => {
+          setPinHash(nextHash);
+          try {
+            if (nextHash) {
+              localStorage.setItem(`h7sker_pin_${userDoc.uid}`, nextHash);
+            } else {
+              localStorage.removeItem(`h7sker_pin_${userDoc.uid}`);
+              localStorage.removeItem(`h7sker_pin_open_${userDoc.uid}`);
+              setRequirePinOnOpen(false);
+            }
+          } catch {
+            // Ignore
+          }
+        }}
+        onToggleRequirePinOnOpen={() => {
+          setRequirePinOnOpen((prev) => {
+            const next = !prev;
+            try {
+              localStorage.setItem(`h7sker_pin_open_${userDoc.uid}`, String(next));
+            } catch {
+              // Ignore
+            }
+            return next;
+          });
+        }}
+        onBiometricChanged={setBiometricEnabled}
+        onTogglePrivacyDefault={() => {
+          setPrivacyDefault((prev) => {
+            const next = !prev;
+            try {
+              localStorage.setItem('h7sker_privacy', String(next));
+            } catch {
+              // Ignore
+            }
+            return next;
+          });
+        }}
+        onLockNow={() => setAppLocked(true)}
+        onSignOut={handleSignOut}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <H7SKERApp />
+    </ErrorBoundary>
+  );
+}

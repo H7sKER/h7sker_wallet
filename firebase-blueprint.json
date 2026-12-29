@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account record containing PII restricted strictly to the owner or admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "primaryCardNumber": { "type": "string", "minLength": 16, "maxLength": 16, "pattern": "^[0-9]{16}$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "username", "usernameLower", "primaryCardNumber", "createdAt", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII directory entry used to search recipients by username during transfers.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "usernameLower", "displayName", "initials", "createdAt", "updatedAt"]
+    },
+    "UsernameLock": {
+      "title": "UsernameLock",
+      "description": "Atomic uniqueness lock mapping a lowercase username to a single user UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "usernameLower": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-z0-9_]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "initials": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "usernameLower", "displayName", "initials", "createdAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "HHX Coin wallet balance stored in integer minor units (100 units = 1.00 HHX).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 3, "maxLength": 20, "pattern": "^[a-zA-Z0-9_]+$" },
+        "balanceUnits": { "type": "integer" },
+        "totalSentUnits": { "type": "integer" },
+        "totalReceivedUnits": { "type": "integer" },
+        "lastTxId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "balanceUnits", "totalSentUnits", "totalReceivedUnits", "lastTxId", "createdAt", "updatedAt"]
+    },
+    "MonoCard": {
+      "title": "MonoCard",
+      "description": "Publicly-addressable by exact card number only (no list). Stores salted credential SHA-256 hash, never plaintext CVV.",
+      "type": "object",
+      "properties": {
+        "cardNumber": { "type": "string", "minLength": 16, "maxLength": 16, "pattern": "^[0-9]{16}$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "holderUsername": { "type": "string", "minLength": 3, "maxLength": 20 },
+        "holderInitials": { "type": "string", "minLength": 1, "maxLength": 3 },
+        "authHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "frozen": { "type": "boolean" },
+        "dailyLimitUnits": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cardNumber", "uid", "holderUsername", "holderInitials", "authHash", "frozen", "dailyLimitUnits", "createdAt", "updatedAt"]
+    },
+    "PrivateMonoCard": {
+      "title": "PrivateMonoCard",
+      "description": "Owner-only private copy of virtual Mono card credentials (PAN, expiry, CVV).",
+      "type": "object",
+      "properties": {
+        "cardNumber": { "type": "string", "minLength": 16, "maxLength": 16, "pattern": "^[0-9]{16}$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "holderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "expiry": { "type": "string", "minLength": 5, "maxLength": 5, "pattern": "^[0-9]{2}/[0-9]{2}$" },
+        "cvv": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[0-9]{3}$" },
+        "frozen": { "type": "boolean" },
+        "dailyLimitUnits": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["cardNumber", "uid", "holderName", "expiry", "cvv", "frozen", "dailyLimitUnits", "createdAt", "updatedAt"]
+    },
+    "MonoAuthorization": {
+      "title": "MonoAuthorization",
+      "description": "Write-only proof document verifying a Mono card hash match during atomic transactions.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "cardNumber": { "type": "string", "minLength": 16, "maxLength": 16, "pattern": "^[0-9]{16}$" },
+        "authHash": { "type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "chargerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amountUnits": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "cardNumber", "authHash", "chargerUid", "amountUnits", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable HHX Coin ledger transaction.",
+      "type": "object",
+      "properties": {
+        "txId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["transfer", "redeem", "mono_charge", "convert", "admin_credit", "admin_debit"] },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderUsername": { "type": "string", "maxLength": 32 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientUsername": { "type": "string", "maxLength": 32 },
+        "amountUnits": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 160 },
+        "redeemCode": { "type": "string", "maxLength": 24 },
+        "cardLast4": { "type": "string", "maxLength": 4 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["txId", "type", "senderUid", "senderUsername", "recipientUid", "recipientUsername", "amountUnits", "note", "redeemCode", "cardLast4", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Real-time incoming/outgoing payment notification powering the live receive banner.",
+      "type": "object",
+      "properties": {
+        "notifId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["received", "redeem", "mono_received", "mono_charged", "converted", "admin_credit", "admin_debit"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 220 },
+        "amountUnits": { "type": "integer" },
+        "counterpartyUsername": { "type": "string", "maxLength": 32 },
+        "txId": { "type": "string", "maxLength": 128 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notifId", "recipientUid", "type", "title", "message", "amountUnits", "counterpartyUsername", "txId", "read", "createdAt"]
+    },
+    "RedeemCode": {
+      "title": "RedeemCode",
+      "description": "Play Store-style single-use HHX Coin redeem voucher generated by Admin.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 19, "maxLength": 19, "pattern": "^H7SK-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$" },
+        "amountUnits": { "type": "integer" },
+        "note": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "redeemed", "revoked"] },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "redeemedByUid": { "type": "string", "maxLength": 128 },
+        "redeemedByUsername": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "amountUnits", "note", "status", "createdByUid", "redeemedByUid", "redeemedByUsername", "createdAt", "updatedAt"]
+    },
+    "LegalWallet": {
+      "title": "LegalWallet",
+      "description": "Optional multi-currency fiat Legal Wallet created in Settings (starts strictly at 0.00).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currency": { "type": "string", "enum": ["USD", "PKR", "INR", "EUR", "GBP", "AED", "SAR", "CAD", "AUD", "JPY"] },
+        "balanceMinor": { "type": "integer" },
+        "totalConvertedInMinor": { "type": "integer" },
+        "totalHHXConvertedUnits": { "type": "integer" },
+        "lastTxId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "currency", "balanceMinor", "totalConvertedInMinor", "totalHHXConvertedUnits", "lastTxId", "createdAt", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Marker document granting admin privileges to a specific UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user PII document."
+    },
+    "/users/{uid}/private_cards/{cardNumber}": {
+      "schema": { "$ref": "#/entities/PrivateMonoCard" },
+      "description": "Owner-only private Mono card credentials."
+    },
+    "/public_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII directory for recipient username lookup."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": { "$ref": "#/entities/UsernameLock" },
+      "description": "Atomic unique username reservation documents."
+    },
+    "/wallets/{uid}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User HHX wallet balance and stats."
+    },
+    "/legal_wallets/{uid}": {
+      "schema": { "$ref": "#/entities/LegalWallet" },
+      "description": "Optional fiat Legal Wallet created in Settings (0.00 start, 1 HHX = $0.78 USD conversion)."
+    },
+    "/mono_cards/{cardNumber}": {
+      "schema": { "$ref": "#/entities/MonoCard" },
+      "description": "Card lookup by exact 16-digit PAN storing salted credential hash only."
+    },
+    "/mono_authorizations/{txId}": {
+      "schema": { "$ref": "#/entities/MonoAuthorization" },
+      "description": "Write-only authorization proof for atomic Mono card charges."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Immutable HHX Coin ledger transactions."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Real-time payment notification banners."
+    },
+    "/redeem_codes/{code}": {
+      "schema": { "$ref": "#/entities/RedeemCode" },
+      "description": "Admin-generated single-use HHX Coin redeem vouchers."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role marker registry."
+    }
+  }
+}

@@ -1,0 +1,630 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Global Hardened Primitives ===
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'eshal.shariq6410@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsernameLower(u) {
+      return u is string && u.size() >= 3 && u.size() <= 20 && u.matches('^[a-z0-9_]+$');
+    }
+
+    function isValidUsernameDisplay(u) {
+      return u is string && u.size() >= 3 && u.size() <= 20 && u.matches('^[a-zA-Z0-9_]+$');
+    }
+
+    function isValidCardNumber(n) {
+      return n is string && n.size() == 16 && n.matches('^[0-9]{16}$');
+    }
+
+    function isValidRedeemCodeFormat(c) {
+      return c is string && c.size() == 19 && c.matches('^H7SK-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$');
+    }
+
+    function isValidHash(h) {
+      return h is string && h.size() == 64 && h.matches('^[a-f0-9]{64}$');
+    }
+
+    function isValidLegalCurrency(c) {
+      return c in ['USD', 'PKR', 'INR', 'EUR', 'GBP', 'AED', 'SAR', 'CAD', 'AUD', 'JPY'];
+    }
+
+    function fxRateX100(c) {
+      return c == 'USD' ? 100
+        : c == 'PKR' ? 27850
+        : c == 'INR' ? 8350
+        : c == 'EUR' ? 92
+        : c == 'GBP' ? 79
+        : c == 'AED' ? 367
+        : c == 'SAR' ? 375
+        : c == 'CAD' ? 137
+        : c == 'AUD' ? 152
+        : c == 'JPY' ? 15400
+        : 0;
+    }
+
+    function isExactConversionDelta(hhxUnits, currency, legalDelta) {
+      return legalDelta >= 0
+        && fxRateX100(currency) > 0
+        && (legalDelta * 10000) <= (hhxUnits * 78 * fxRateX100(currency))
+        && ((legalDelta + 1) * 10000) > (hhxUnits * 78 * fxRateX100(currency));
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'username', 'usernameLower', 'primaryCardNumber', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'username', 'usernameLower', 'primaryCardNumber', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && isValidUsernameDisplay(data.username)
+        && isValidUsernameLower(data.usernameLower)
+        && isValidCardNumber(data.primaryCardNumber)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'username', 'usernameLower', 'displayName', 'initials', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'usernameLower', 'displayName', 'initials', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidUsernameDisplay(data.username)
+        && isValidUsernameLower(data.usernameLower)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 3
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameLock(data) {
+      return data.keys().hasAll(['uid', 'username', 'usernameLower', 'displayName', 'initials', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'username', 'usernameLower', 'displayName', 'initials', 'createdAt'])
+        && isValidId(data.uid)
+        && isValidUsernameDisplay(data.username)
+        && isValidUsernameLower(data.usernameLower)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.initials is string && data.initials.size() >= 1 && data.initials.size() <= 3
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll(['uid', 'username', 'balanceUnits', 'totalSentUnits', 'totalReceivedUnits', 'lastTxId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'balanceUnits', 'totalSentUnits', 'totalReceivedUnits', 'lastTxId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidUsernameDisplay(data.username)
+        && data.balanceUnits is int && data.balanceUnits >= 0 && data.balanceUnits <= 100000000000
+        && data.totalSentUnits is int && data.totalSentUnits >= 0 && data.totalSentUnits <= 100000000000
+        && data.totalReceivedUnits is int && data.totalReceivedUnits >= 0 && data.totalReceivedUnits <= 100000000000
+        && data.lastTxId is string && data.lastTxId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLegalWallet(data) {
+      return data.keys().hasAll(['uid', 'currency', 'balanceMinor', 'totalConvertedInMinor', 'totalHHXConvertedUnits', 'lastTxId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'currency', 'balanceMinor', 'totalConvertedInMinor', 'totalHHXConvertedUnits', 'lastTxId', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidLegalCurrency(data.currency)
+        && data.balanceMinor is int && data.balanceMinor >= 0 && data.balanceMinor <= 10000000000000
+        && data.totalConvertedInMinor is int && data.totalConvertedInMinor >= 0 && data.totalConvertedInMinor <= 10000000000000
+        && data.totalHHXConvertedUnits is int && data.totalHHXConvertedUnits >= 0 && data.totalHHXConvertedUnits <= 100000000000
+        && data.lastTxId is string && data.lastTxId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonoCard(data) {
+      return data.keys().hasAll(['cardNumber', 'uid', 'holderUsername', 'holderInitials', 'authHash', 'frozen', 'dailyLimitUnits', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['cardNumber', 'uid', 'holderUsername', 'holderInitials', 'authHash', 'frozen', 'dailyLimitUnits', 'createdAt', 'updatedAt'])
+        && isValidCardNumber(data.cardNumber)
+        && isValidId(data.uid)
+        && isValidUsernameDisplay(data.holderUsername)
+        && data.holderInitials is string && data.holderInitials.size() >= 1 && data.holderInitials.size() <= 3
+        && isValidHash(data.authHash)
+        && data.frozen is bool
+        && data.dailyLimitUnits is int && data.dailyLimitUnits >= 100 && data.dailyLimitUnits <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateMonoCard(data) {
+      return data.keys().hasAll(['cardNumber', 'uid', 'holderName', 'expiry', 'cvv', 'frozen', 'dailyLimitUnits', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['cardNumber', 'uid', 'holderName', 'expiry', 'cvv', 'frozen', 'dailyLimitUnits', 'createdAt', 'updatedAt'])
+        && isValidCardNumber(data.cardNumber)
+        && isValidId(data.uid)
+        && data.holderName is string && data.holderName.size() >= 1 && data.holderName.size() <= 60
+        && data.expiry is string && data.expiry.size() == 5 && data.expiry.matches('^[0-9]{2}/[0-9]{2}$')
+        && data.cvv is string && data.cvv.size() == 3 && data.cvv.matches('^[0-9]{3}$')
+        && data.frozen is bool
+        && data.dailyLimitUnits is int && data.dailyLimitUnits >= 100 && data.dailyLimitUnits <= 1000000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonoAuth(data) {
+      return data.keys().hasAll(['txId', 'cardNumber', 'authHash', 'chargerUid', 'amountUnits', 'createdAt'])
+        && data.keys().hasOnly(['txId', 'cardNumber', 'authHash', 'chargerUid', 'amountUnits', 'createdAt'])
+        && isValidId(data.txId)
+        && isValidCardNumber(data.cardNumber)
+        && isValidHash(data.authHash)
+        && isValidId(data.chargerUid)
+        && data.amountUnits is int && data.amountUnits > 0 && data.amountUnits <= 1000000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['txId', 'type', 'senderUid', 'senderUsername', 'recipientUid', 'recipientUsername', 'amountUnits', 'note', 'redeemCode', 'cardLast4', 'createdAt'])
+        && data.keys().hasOnly(['txId', 'type', 'senderUid', 'senderUsername', 'recipientUid', 'recipientUsername', 'amountUnits', 'note', 'redeemCode', 'cardLast4', 'createdAt'])
+        && isValidId(data.txId)
+        && data.type in ['transfer', 'redeem', 'mono_charge', 'convert', 'admin_credit', 'admin_debit']
+        && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
+        && data.senderUsername is string && data.senderUsername.size() >= 1 && data.senderUsername.size() <= 32
+        && data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128
+        && data.recipientUsername is string && data.recipientUsername.size() >= 1 && data.recipientUsername.size() <= 32
+        && data.amountUnits is int && data.amountUnits > 0 && data.amountUnits <= 1000000000
+        && data.note is string && data.note.size() <= 160
+        && data.redeemCode is string && data.redeemCode.size() <= 24
+        && data.cardLast4 is string && data.cardLast4.size() <= 4
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['notifId', 'recipientUid', 'type', 'title', 'message', 'amountUnits', 'counterpartyUsername', 'txId', 'read', 'createdAt'])
+        && data.keys().hasOnly(['notifId', 'recipientUid', 'type', 'title', 'message', 'amountUnits', 'counterpartyUsername', 'txId', 'read', 'createdAt'])
+        && isValidId(data.notifId)
+        && isValidId(data.recipientUid)
+        && data.type in ['received', 'redeem', 'mono_received', 'mono_charged', 'converted', 'admin_credit', 'admin_debit']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 220
+        && data.amountUnits is int && data.amountUnits > 0 && data.amountUnits <= 1000000000
+        && data.counterpartyUsername is string && data.counterpartyUsername.size() <= 32
+        && data.txId is string && data.txId.size() <= 128
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRedeemCodeDoc(data) {
+      return data.keys().hasAll(['code', 'amountUnits', 'note', 'status', 'createdByUid', 'redeemedByUid', 'redeemedByUsername', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'amountUnits', 'note', 'status', 'createdByUid', 'redeemedByUid', 'redeemedByUsername', 'createdAt', 'updatedAt'])
+        && isValidRedeemCodeFormat(data.code)
+        && data.amountUnits is int && data.amountUnits > 0 && data.amountUnits <= 1000000000
+        && data.note is string && data.note.size() <= 120
+        && data.status in ['active', 'redeemed', 'revoked']
+        && isValidId(data.createdByUid)
+        && data.redeemedByUid is string && data.redeemedByUid.size() <= 128
+        && data.redeemedByUsername is string && data.redeemedByUsername.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Startup connection check probe
+    match /test/connection {
+      allow get: if true;
+      allow write: if false;
+    }
+
+    // Admin registry (managed outside client SDK)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Private User PII
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidUser(incoming())
+        && incoming().uid == uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+
+      // Owner-only private virtual Mono card credentials (contains CVV & expiry)
+      match /private_cards/{cardNumber} {
+        allow get: if isSignedIn() && isValidId(uid) && isValidCardNumber(cardNumber) && (isOwner(uid) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(uid) || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(uid)
+          && isValidCardNumber(cardNumber)
+          && isOwner(uid)
+          && isValidPrivateMonoCard(incoming())
+          && incoming().uid == uid
+          && incoming().cardNumber == cardNumber
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(uid)
+          && isValidCardNumber(cardNumber)
+          && isValidPrivateMonoCard(incoming())
+          && incoming().uid == existing().uid
+          && incoming().cardNumber == existing().cardNumber
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['frozen', 'expiry', 'cvv', 'dailyLimitUnits', 'updatedAt']))
+          );
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Non-PII public username directory for Send Money search
+    match /public_profiles/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isVerifiedUser() && request.query.limit <= 25;
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().usernameLower == existing().usernameLower
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(uid) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'initials', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Unique username reservation locks
+    match /usernames/{usernameLower} {
+      allow get: if isSignedIn() && isValidUsernameLower(usernameLower);
+      allow list: if isVerifiedUser() && request.query.limit <= 25;
+      allow create: if isVerifiedUser()
+        && isValidUsernameLower(usernameLower)
+        && isValidUsernameLock(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().usernameLower == usernameLower
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // HHX Coin Wallets (STRICTLY 0 starting balance)
+    match /wallets/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidWallet(incoming())
+        && incoming().uid == uid
+        && incoming().balanceUnits == 0
+        && incoming().totalSentUnits == 0
+        && incoming().totalReceivedUnits == 0
+        && incoming().lastTxId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidWallet(incoming())
+        && incoming().uid == existing().uid
+        && incoming().username == existing().username
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Admin adjustment (requires matching transaction doc)
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalSentUnits', 'totalReceivedUnits', 'lastTxId', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId))) ||
+
+          // Action 2: Owner debit during peer-to-peer transfer
+          (isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalSentUnits', 'lastTxId', 'updatedAt'])
+            && incoming().balanceUnits < existing().balanceUnits
+            && incoming().totalSentUnits == existing().totalSentUnits + (existing().balanceUnits - incoming().balanceUnits)
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'transfer'
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.senderUid == uid
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits == (existing().balanceUnits - incoming().balanceUnits)) ||
+
+          // Action 3: Credit from incoming transfer, redeem code, or Mono card charge
+          (incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalReceivedUnits', 'lastTxId', 'updatedAt'])
+            && incoming().balanceUnits > existing().balanceUnits
+            && incoming().totalReceivedUnits == existing().totalReceivedUnits + (incoming().balanceUnits - existing().balanceUnits)
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.recipientUid == uid
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits == (incoming().balanceUnits - existing().balanceUnits)
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type in ['transfer', 'redeem', 'mono_charge']) ||
+
+          // Action 4: Card-owner debit during authorized Mono card charge
+          (incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalSentUnits', 'lastTxId', 'updatedAt'])
+            && incoming().balanceUnits < existing().balanceUnits
+            && incoming().totalSentUnits == existing().totalSentUnits + (existing().balanceUnits - incoming().balanceUnits)
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'mono_charge'
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.senderUid == uid
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits == (existing().balanceUnits - incoming().balanceUnits)
+            && existsAfter(/databases/$(database)/documents/mono_authorizations/$(incoming().lastTxId))) ||
+
+          // Action 5: Owner debit during HHX -> Legal Wallet conversion (1 HHX = $0.78 USD)
+          (isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalSentUnits', 'lastTxId', 'updatedAt'])
+            && incoming().balanceUnits < existing().balanceUnits
+            && incoming().totalSentUnits == existing().totalSentUnits + (existing().balanceUnits - incoming().balanceUnits)
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'convert'
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.senderUid == uid
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.recipientUid == uid
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits == (existing().balanceUnits - incoming().balanceUnits))
+        );
+      allow delete: if false;
+    }
+
+    // Legal Fiat Wallets (created inside Settings, STRICTLY 0.00 starting balance)
+    match /legal_wallets/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidLegalWallet(incoming())
+        && incoming().uid == uid
+        && incoming().balanceMinor == 0
+        && incoming().totalConvertedInMinor == 0
+        && incoming().totalHHXConvertedUnits == 0
+        && incoming().lastTxId == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidLegalWallet(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Owner converts HHX Coin -> Legal Wallet at exact 1 HHX = $0.78 USD reference rate
+          (isOwner(uid)
+            && incoming().currency == existing().currency
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balanceMinor', 'totalConvertedInMinor', 'totalHHXConvertedUnits', 'lastTxId', 'updatedAt'])
+            && incoming().balanceMinor > existing().balanceMinor
+            && incoming().totalConvertedInMinor == existing().totalConvertedInMinor + (incoming().balanceMinor - existing().balanceMinor)
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'convert'
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.senderUid == uid
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.recipientUid == uid
+            && incoming().totalHHXConvertedUnits == existing().totalHHXConvertedUnits + getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits
+            && isExactConversionDelta(
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits,
+              incoming().currency,
+              incoming().balanceMinor - existing().balanceMinor
+            )) ||
+          // Owner may change currency strictly while balance is 0
+          (isOwner(uid)
+            && existing().balanceMinor == 0
+            && incoming().diff(existing()).affectedKeys().hasOnly(['currency', 'updatedAt'])) ||
+          isAdmin()
+        );
+      allow delete: if false;
+    }
+
+    // Mono Card public-by-exact-PAN directory (hash only, zero plaintext CVV)
+    match /mono_cards/{cardNumber} {
+      allow get: if isSignedIn() && isValidCardNumber(cardNumber);
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidCardNumber(cardNumber)
+        && isValidMonoCard(incoming())
+        && incoming().cardNumber == cardNumber
+        && incoming().uid == request.auth.uid
+        && incoming().frozen == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidCardNumber(cardNumber)
+        && isValidMonoCard(incoming())
+        && incoming().cardNumber == existing().cardNumber
+        && incoming().uid == existing().uid
+        && incoming().holderUsername == existing().holderUsername
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['frozen', 'dailyLimitUnits', 'updatedAt'])) ||
+          (isOwner(existing().uid) && incoming().diff(existing()).affectedKeys().hasOnly(['frozen', 'authHash', 'dailyLimitUnits', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // Write-only Mono Authorization Proofs (never readable by clients)
+    match /mono_authorizations/{txId} {
+      allow read: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidMonoAuth(incoming())
+        && incoming().txId == txId
+        && incoming().chargerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.frozen == false
+        && get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.uid != request.auth.uid
+        && get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.authHash == incoming().authHash
+        && incoming().amountUnits <= get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.dailyLimitUnits;
+      allow update, delete: if false;
+    }
+
+    // Immutable Ledger Transactions
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (
+        isAdmin() ||
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.recipientUid == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.senderUid == request.auth.uid ||
+        resource.data.recipientUid == request.auth.uid
+      );
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().txId == txId
+        && incoming().createdAt == request.time
+        && (
+          // Admin adjustment
+          (isAdmin() && incoming().type in ['admin_credit', 'admin_debit']) ||
+
+          // Peer-to-peer transfer
+          (incoming().type == 'transfer'
+            && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/wallets/$(incoming().senderUid))
+            && exists(/databases/$(database)/documents/wallets/$(incoming().recipientUid))
+            && get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits >= incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits - incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits + incoming().amountUnits) ||
+
+          // Play Store-style Redeem Code redemption
+          (incoming().type == 'redeem'
+            && incoming().recipientUid == request.auth.uid
+            && incoming().senderUid == 'system_redeem'
+            && isValidRedeemCodeFormat(incoming().redeemCode)
+            && get(/databases/$(database)/documents/redeem_codes/$(incoming().redeemCode)).data.status == 'active'
+            && get(/databases/$(database)/documents/redeem_codes/$(incoming().redeemCode)).data.amountUnits == incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/redeem_codes/$(incoming().redeemCode)).data.status == 'redeemed'
+            && getAfter(/databases/$(database)/documents/redeem_codes/$(incoming().redeemCode)).data.redeemedByUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits + incoming().amountUnits) ||
+
+          // Mono virtual card charge (verified atomically against write-only mono_authorizations)
+          (incoming().type == 'mono_charge'
+            && incoming().recipientUid == request.auth.uid
+            && incoming().senderUid != request.auth.uid
+            && existsAfter(/databases/$(database)/documents/mono_authorizations/$(txId))
+            && getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.chargerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.amountUnits == incoming().amountUnits
+            && get(/databases/$(database)/documents/mono_cards/$(getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.cardNumber)).data.uid == incoming().senderUid
+            && get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits >= incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits - incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits + incoming().amountUnits) ||
+
+          // Atomic HHX Coin -> Legal Wallet conversion (1 HHX = $0.78 USD)
+          (incoming().type == 'convert'
+            && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid == request.auth.uid
+            && exists(/databases/$(database)/documents/wallets/$(incoming().senderUid))
+            && exists(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid))
+            && get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits >= incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits - incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor > get(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor
+            && getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.lastTxId == txId)
+        );
+      allow update, delete: if false;
+    }
+
+    // Real-Time Payment Notifications
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (resource.data.recipientUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.recipientUid == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().notifId == notifId
+        && incoming().read == false
+        && incoming().createdAt == request.time
+        && (
+          isAdmin() ||
+          (existsAfter(/databases/$(database)/documents/transactions/$(incoming().txId))
+            && incoming().amountUnits == getAfter(/databases/$(database)/documents/transactions/$(incoming().txId)).data.amountUnits
+            && (
+              incoming().recipientUid == getAfter(/databases/$(database)/documents/transactions/$(incoming().txId)).data.recipientUid ||
+              incoming().recipientUid == getAfter(/databases/$(database)/documents/transactions/$(incoming().txId)).data.senderUid
+            ))
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().notifId == existing().notifId
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().txId == existing().txId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin() ||
+          (isOwner(existing().recipientUid)
+            && incoming().read == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['read']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(notifId) && (isOwner(existing().recipientUid) || isAdmin());
+    }
+
+    // Play Store-style Redeem Codes
+    match /redeem_codes/{code} {
+      allow get: if isSignedIn() && isValidRedeemCodeFormat(code);
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidRedeemCodeFormat(code)
+        && isValidRedeemCodeDoc(incoming())
+        && incoming().code == code
+        && incoming().status == 'active'
+        && incoming().createdByUid == request.auth.uid
+        && incoming().redeemedByUid == ''
+        && incoming().redeemedByUsername == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidRedeemCodeFormat(code)
+        && isValidRedeemCodeDoc(incoming())
+        && incoming().code == existing().code
+        && incoming().amountUnits == existing().amountUnits
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && existing().status == 'active' && incoming().status == 'revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (existing().status == 'active'
+            && incoming().status == 'redeemed'
+            && incoming().redeemedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'redeemedByUid', 'redeemedByUsername', 'updatedAt']))
+        );
+      allow delete: if isAdmin();
+    }
+  }
+}

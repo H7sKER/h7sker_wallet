@@ -1,0 +1,140 @@
+name: Publish H7SKER Signed APK
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 34 platform & build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web production bundle
+        run: npm run build
+
+      - name: Ensure Capacitor Android packages & sync project
+        run: |
+          if ! node -e "require('@capacitor/core')" >/dev/null 2>&1; then
+            npm install --no-save --legacy-peer-deps @capacitor/core@^6.1.2 @capacitor/cli@^6.1.2 @capacitor/android@^6.1.2
+          fi
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Ensure Gradle Wrapper JAR and permissions
+        working-directory: android
+        run: |
+          mkdir -p gradle/wrapper app/libs app/src/main/jniLibs
+          if [ ! -s gradle/wrapper/gradle-wrapper.jar ]; then
+            curl -sSL -o gradle/wrapper/gradle-wrapper.jar \
+              https://raw.githubusercontent.com/gradle/gradle/v8.7.0/gradle/wrapper/gradle-wrapper.jar
+          fi
+          chmod +x gradlew
+
+      - name: Prepare Release Signing Keystore
+        env:
+          SECRET_KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$SECRET_KEYSTORE_BASE64" ]; then
+            echo "$SECRET_KEYSTORE_BASE64" | base64 --decode > android/h7sker-release.jks
+            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> $GITHUB_ENV
+            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> $GITHUB_ENV
+            echo "Using repository signing keystore."
+          else
+            AUTO_PASS="h7sker-${GITHUB_RUN_ID}"
+            keytool -genkeypair -v \
+              -keystore android/h7sker-release.jks \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias h7sker \
+              -storepass "$AUTO_PASS" \
+              -keypass "$AUTO_PASS" \
+              -dname "CN=H7SKER, OU=Mobile, O=H7SKER, L=Global, S=NA, C=US"
+            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
+            echo "KEYSTORE_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
+            echo "KEY_ALIAS=h7sker" >> $GITHUB_ENV
+            echo "KEY_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
+            echo "Generated automatic release signing keystore for this build."
+          fi
+
+      - name: Build Signed Release APK & Debug APK
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease assembleDebug --stacktrace
+
+      - name: Stage & Verify Signed APK
+        run: |
+          mkdir -p release-output
+          cp android/app/build/outputs/apk/release/app-release.apk release-output/H7SKER-signed-release.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-output/H7SKER-debug.apk
+          APKSIGNER="$(ls -1 $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose release-output/H7SKER-signed-release.apk
+          echo "=== APK lib/ & asset entries ==="
+          unzip -l release-output/H7SKER-signed-release.apk | grep -E "lib/|classes|AndroidManifest|assets/public/index" || true
+          ls -lh release-output/
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: H7SKER-signed-release-apk
+          path: release-output/H7SKER-signed-release.apk
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: H7SKER-debug-apk
+          path: release-output/H7SKER-debug.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          name: H7SKER APK ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
+          body: |
+            Automated signed Android release build for **H7SKER** (`com.h7sker.wallet`).
+            - `H7SKER-signed-release.apk` — Signed release APK (install directly on Android)
+            - `H7SKER-debug.apk` — Debug APK
+          files: |
+            release-output/H7SKER-signed-release.apk
+            release-output/H7SKER-debug.apk
+          draft: false
+          prerelease: false
+          make_latest: true
