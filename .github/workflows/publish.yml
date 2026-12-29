@@ -2,8 +2,8 @@ name: Publish H7SKER Signed APK
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
+    branches: [main, master]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -30,11 +30,21 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: "11.0"
+          packages: |
+            platform-tools
+            platforms;android-34
+            build-tools;34.0.0
 
-      - name: Install Android SDK 34 platform & build-tools
+      - name: Accept Android SDK licenses
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f 2>/dev/null | head -n 1)"
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -71,10 +81,10 @@ jobs:
         run: |
           if [ -n "$SECRET_KEYSTORE_BASE64" ]; then
             echo "$SECRET_KEYSTORE_BASE64" | base64 --decode > android/h7sker-release.jks
-            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
-            echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> $GITHUB_ENV
-            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
-            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> $GITHUB_ENV
+            echo "KEYSTORE_PATH=h7sker-release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Using repository signing keystore."
           else
             AUTO_PASS="h7sker-${GITHUB_RUN_ID}"
@@ -88,10 +98,10 @@ jobs:
               -storepass "$AUTO_PASS" \
               -keypass "$AUTO_PASS" \
               -dname "CN=H7SKER, OU=Mobile, O=H7SKER, L=Global, S=NA, C=US"
-            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
-            echo "KEYSTORE_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
-            echo "KEY_ALIAS=h7sker" >> $GITHUB_ENV
-            echo "KEY_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
+            echo "KEYSTORE_PATH=h7sker-release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=$AUTO_PASS" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=h7sker" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$AUTO_PASS" >> "$GITHUB_ENV"
             echo "Generated automatic release signing keystore for this build."
           fi
 
@@ -105,7 +115,8 @@ jobs:
           mkdir -p release-output
           cp android/app/build/outputs/apk/release/app-release.apk release-output/H7SKER-signed-release.apk
           cp android/app/build/outputs/apk/debug/app-debug.apk release-output/H7SKER-debug.apk
-          APKSIGNER="$(ls -1 $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n 1)"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(ls -1 "$SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose release-output/H7SKER-signed-release.apk
           echo "=== APK lib/ & asset entries ==="
           unzip -l release-output/H7SKER-signed-release.apk | grep -E "lib/|classes|AndroidManifest|assets/public/index" || true
