@@ -161,8 +161,8 @@ android.nonTransitiveRClass=true
 
 export const ANDROID_VARIABLES_GRADLE = `ext {
     minSdkVersion = 26
-    compileSdkVersion = 37
-    targetSdkVersion = 37
+    compileSdkVersion = 36
+    targetSdkVersion = 36
     androidxActivityVersion = '1.13.0'
     androidxAppCompatVersion = '1.8.0'
     androidxCoordinatorLayoutVersion = '1.3.0'
@@ -589,10 +589,10 @@ jobs:
         with:
           packages: platform-tools
 
-      - name: Install Android SDK 37 platform & build-tools
+      - name: Install Android SDK 36 platform & build-tools
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Configure Firebase Android app
         env:
