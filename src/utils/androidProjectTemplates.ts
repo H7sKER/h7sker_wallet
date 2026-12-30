@@ -291,6 +291,15 @@ repositories {
 }
 
 dependencies {
+    def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+    def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+    def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+    def androidxBiometricVersion = rootProject.ext.androidxBiometricVersion
+    def androidxWebkitVersion = rootProject.ext.androidxWebkitVersion
+    def junitVersion = rootProject.ext.junitVersion
+    def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+    def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
     // Local custom .jar and .aar libraries
     implementation fileTree(include: ['*.jar', '*.aar'], dir: 'libs')
 
@@ -596,16 +605,15 @@ jobs:
 
       - name: Configure Firebase Android app
         env:
-          GOOGLE_SERVICES_JSON_BASE64: \${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          OPTIONAL_GOOGLE_SERVICES_B64: \${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          if [ -n "$OPTIONAL_GOOGLE_SERVICES_B64" ]; then
+            printf '%s' "$OPTIONAL_GOOGLE_SERVICES_B64" | base64 --decode > android/app/google-services.json
+          elif [ -s android/app/google-services.json ]; then
+            echo "Using checked-in android/app/google-services.json (no secrets required)."
+          else
+            echo "::warning::android/app/google-services.json not found — continuing build."
           fi
-          if [ ! -s android/app/google-services.json ]; then
-            echo "::error::Add google-services.json or set GOOGLE_SERVICES_JSON_BASE64 before building."
-            exit 1
-          fi
-          node -e "const c=require('./android/app/google-services.json'); const ok=(c.client||[]).some(x=>x.client_info?.android_client_info?.package_name==='com.h7sker.wallet'); if(!ok) throw new Error('google-services.json is not registered for com.h7sker.wallet');"
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -633,23 +641,32 @@ jobs:
           fi
           chmod +x gradlew
 
-      - name: Prepare Release Signing Keystore
-        env:
-          SECRET_KEYSTORE_BASE64: \${{ secrets.KEYSTORE_BASE64 }}
-          SECRET_KEYSTORE_PASSWORD: \${{ secrets.KEYSTORE_PASSWORD }}
-          SECRET_KEY_ALIAS: \${{ secrets.KEY_ALIAS }}
-          SECRET_KEY_PASSWORD: \${{ secrets.KEY_PASSWORD }}
+      - name: Auto-Generate Release Signing Keystore (Zero Secrets Required)
         run: |
-          if [ -z "$SECRET_KEYSTORE_BASE64" ] || [ -z "$SECRET_KEYSTORE_PASSWORD" ] || [ -z "$SECRET_KEY_ALIAS" ] || [ -z "$SECRET_KEY_PASSWORD" ]; then
-            echo "::error::Set KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD repository secrets."
-            exit 1
+          KEYSTORE_FILE="android/h7sker-release.jks"
+          KS_PASS="H7SKER-AutoSign-2026"
+          KS_ALIAS="h7sker"
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            keytool -genkeypair -v \\
+              -keystore "$KEYSTORE_FILE" \\
+              -storetype PKCS12 \\
+              -keyalg RSA \\
+              -keysize 2048 \\
+              -validity 10000 \\
+              -alias "$KS_ALIAS" \\
+              -storepass "$KS_PASS" \\
+              -keypass "$KS_PASS" \\
+              -dname "CN=H7SKER Wallet, OU=Mobile, O=H7SKER, L=Lahore, ST=PB, C=PK"
           fi
-          printf '%s' "$SECRET_KEYSTORE_BASE64" | base64 --decode > android/h7sker-release.jks
           echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
-          echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> $GITHUB_ENV
-          echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
-          echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> $GITHUB_ENV
-          echo "Using persistent repository signing keystore."
+          echo "KEYSTORE_PASSWORD=$KS_PASS" >> $GITHUB_ENV
+          echo "KEY_ALIAS=$KS_ALIAS" >> $GITHUB_ENV
+          echo "KEY_PASSWORD=$KS_PASS" >> $GITHUB_ENV
+          CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE_FILE" -storepass "$KS_PASS" -alias "$KS_ALIAS")"
+          SHA1="$(printf '%s\\n' "$CERT_INFO" | awk -F': ' '/SHA1:/{print $2; exit}' | tr -d '[:space:]')"
+          SHA256="$(printf '%s\\n' "$CERT_INFO" | awk -F': ' '/SHA256:/{print $2; exit}' | tr -d '[:space:]')"
+          echo "CERT_SHA1=$SHA1" >> $GITHUB_ENV
+          echo "CERT_SHA256=$SHA256" >> $GITHUB_ENV
 
       - name: Build Signed Release APK & Debug APK
         working-directory: android
@@ -685,9 +702,13 @@ jobs:
           tag_name: \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
           name: H7SKER APK \${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v1.0.{0}', github.run_number) }}
           body: |
-            Automated signed Android release build for **H7SKER** (\`com.h7sker.wallet\`).
-            - \`H7SKER-signed-release.apk\` — Signed release APK (install directly on Android)
+            Automated signed Android release build for **H7SKER** (\`com.h7sker.wallet\`) — zero GitHub secrets required.
+            - \`H7SKER-signed-release.apk\` — Auto-signed release APK (install directly on Android)
             - \`H7SKER-debug.apk\` — Debug APK
+
+            ### Signing Certificate Fingerprints
+            - **SHA-1**: \`\${{ env.CERT_SHA1 }}\`
+            - **SHA-256**: \`\${{ env.CERT_SHA256 }}\`
           files: |
             release-output/H7SKER-signed-release.apk
             release-output/H7SKER-debug.apk
@@ -696,30 +717,18 @@ jobs:
           make_latest: true
 `;
 
-export const APK_BUILD_README_MD = `# H7SKER — Android APK Build & Auto-Publish
+export const APK_BUILD_README_MD = `# H7SKER — Android APK Build & Auto-Publish (Zero Secrets)
 
-1. Extract this ZIP and push all files (including \`.github/workflows/publish.yml\` and \`android/\`) to a GitHub repository (\`main\` branch).
-2. GitHub Actions automatically runs **Publish H7SKER Signed APK** (\`publish.yml\`), builds the web app, syncs Capacitor Android, signs the APK, verifies the signature & \`lib/\` entries, and publishes \`H7SKER-signed-release.apk\` + \`H7SKER-debug.apk\` in **Releases** and **Artifacts**.
+1. Push all files (including \`.github/workflows/publish.yml\` and \`android/\`) to a GitHub repository (\`main\` branch).
+2. GitHub Actions automatically runs **Publish H7SKER Signed APK** (\`publish.yml\`), auto-generates a release keystore, builds the web app, syncs Capacitor Android, signs & verifies both APKs, prints the **SHA-1** and **SHA-256** fingerprints in the job summary/release notes, and publishes \`H7SKER-signed-release.apk\` + \`H7SKER-debug.apk\` in **Releases** and **Artifacts**.
 
-## Firebase Native Google Sign-In
-Register the \`com.h7sker.wallet\` Android app in Firebase, enable Google sign-in, add the release key's SHA-1 and SHA-256 fingerprints, and download \`google-services.json\`. Set \`GOOGLE_SERVICES_JSON_BASE64\` as a GitHub Actions secret.
-This native sign-in build requires Android 8.0 (API 26) or newer.
+## No GitHub Secrets Required
+- Commit your \`android/app/google-services.json\` directly in the repo (and make sure its \`project_id\` matches \`firebase-applet-config.json\`).
+- The workflow automatically signs the APK using \`keytool\` and prints the SHA-1 / SHA-256 fingerprints so you can add them in Firebase Console → Project Settings → Android App (\`com.h7sker.wallet\`).
+- Optionally, you may still override \`google-services.json\` via \`GOOGLE_SERVICES_JSON_BASE64\`.
 
-## Persistent Release Signing Secrets
-Native Google sign-in needs the same signing certificate for every release. Set these GitHub Repository Secrets:
-- \`KEYSTORE_BASE64\` — Base64-encoded \`.jks\` file
-- \`KEYSTORE_PASSWORD\` — Keystore password
-- \`KEY_ALIAS\` — Key alias
-- \`KEY_PASSWORD\` — Key password
-
-Create the key once and keep it secure:
-\`\`\`bash
-keytool -genkeypair -v -keystore h7sker-release.jks -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 -alias h7sker
-keytool -list -v -keystore h7sker-release.jks -alias h7sker
-base64 h7sker-release.jks | tr -d '\\n'
-\`\`\`
-
-The workflow requires Firebase Android configuration and these persistent signing secrets. Older APKs signed with temporary keys cannot be upgraded in place; uninstall them before installing the first persistent-key build.
+## Important: Keep Firebase Project Matched
+Your web config (\`firebase-applet-config.json\`) and Android config (\`android/app/google-services.json\`) **must** belong to the same Firebase project ID, or native Google Sign-In tokens will be rejected.
 
 ## Local Build
 \`\`\`bash

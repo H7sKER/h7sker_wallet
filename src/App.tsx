@@ -15,9 +15,9 @@ import {
   getDoc,
   limit,
   onSnapshot,
-  orderBy,
   query,
   where,
+  type Timestamp,
 } from 'firebase/firestore';
 import {
   ArrowDownLeft,
@@ -57,6 +57,13 @@ import type {
   UserDoc,
   WalletDoc,
 } from './types/wallet';
+import {
+  applyLanguageToDocument,
+  getTranslations,
+  LANGUAGE_STORAGE_KEY,
+  loadSavedLanguage,
+  type AppLanguage,
+} from './utils/i18n';
 import { LEGAL_CURRENCIES, type DisplayCurrency } from './utils/walletLogic';
 import { getBiometricState } from './utils/biometrics';
 import { playReceiveChime, playTap } from './utils/sound';
@@ -68,6 +75,7 @@ import { ConvertModal } from './components/ConvertModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { H7BrandMark } from './components/HHXLogo';
 import { HistoryView } from './components/HistoryView';
+import { LanguageSwitcher } from './components/LanguageSwitcher';
 import { OverviewView } from './components/OverviewView';
 import { QRReceiveModal } from './components/QRReceiveModal';
 import { NotificationDrawer, ReceiveBanner } from './components/ReceiveBanner';
@@ -92,6 +100,20 @@ function H7SKERApp() {
   const [onboarding, setOnboarding] = useState(false);
   const [onboardingBusy, setOnboardingBusy] = useState(false);
   const [onboardingError, setOnboardingError] = useState<string | null>(null);
+  const [accountLoadError, setAccountLoadError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const [language, setLanguage] = useState<AppLanguage>(() => loadSavedLanguage());
+  const t = getTranslations(language);
+
+  useEffect(() => {
+    applyLanguageToDocument(language);
+    try {
+      localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [language]);
 
   const [view, setView] = useState<AppView>('overview');
   const [transactions, setTransactions] = useState<TransactionDoc[]>([]);
@@ -157,6 +179,8 @@ function H7SKERApp() {
     async (user: User) => {
       setProfileLoading(true);
       setAuthError(null);
+      setAccountLoadError(null);
+      setSyncError(null);
       try {
         const [uSnap, adminFlag] = await Promise.all([
           getDoc(doc(db, 'users', user.uid)),
@@ -178,7 +202,9 @@ function H7SKERApp() {
         setOnboarding(false);
         await loadUserTransactions(user.uid);
       } catch (err) {
-        setAuthError(parseReadableError(err, 'Unable to load wallet.'));
+        const msg = parseReadableError(err, 'Unable to load wallet.');
+        setAccountLoadError(msg);
+        setAuthError(msg);
       } finally {
         setProfileLoading(false);
       }
@@ -196,6 +222,8 @@ function H7SKERApp() {
       setPrivateCard(null);
       setIsAdmin(false);
       setOnboarding(false);
+      setAccountLoadError(null);
+      setSyncError(null);
       setTransactions([]);
       setNotifications([]);
       setActiveBanner(null);
@@ -236,6 +264,14 @@ function H7SKERApp() {
     }
   }, [activeUid]);
 
+  const reportSnapshotError = useCallback((err: unknown, op: OperationType, path: string) => {
+    try {
+      handleFirestoreError(err, op, path);
+    } catch (wrapped) {
+      setSyncError(parseReadableError(wrapped, 'Real-time sync error.'));
+    }
+  }, []);
+
   // Live Coin Wallet listener
   useEffect(() => {
     if (!authReady || !activeUid) return;
@@ -245,12 +281,13 @@ function H7SKERApp() {
       (snap) => {
         if (snap.exists()) {
           setWallet(snap.data() as WalletDoc);
+          setSyncError(null);
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, path)
+      (err) => reportSnapshotError(err, OperationType.GET, path)
     );
     return unsub;
-  }, [authReady, activeUid]);
+  }, [authReady, activeUid, reportSnapshotError]);
 
   // Live Legal Wallet listener (does NOT exist until created inside Settings)
   useEffect(() => {
@@ -266,10 +303,10 @@ function H7SKERApp() {
           setActiveWalletMode('coin');
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, path)
+      (err) => reportSnapshotError(err, OperationType.GET, path)
     );
     return unsub;
-  }, [authReady, activeUid]);
+  }, [authReady, activeUid, reportSnapshotError]);
 
   // Live private Mono card listener
   useEffect(() => {
@@ -282,24 +319,30 @@ function H7SKERApp() {
           setPrivateCard(snap.data() as PrivateMonoCardDoc);
         }
       },
-      (err) => handleFirestoreError(err, OperationType.GET, path)
+      (err) => reportSnapshotError(err, OperationType.GET, path)
     );
     return unsub;
-  }, [authReady, activeUid, activeCardNumber]);
+  }, [authReady, activeUid, activeCardNumber, reportSnapshotError]);
 
-  // Live notifications listener
+  // Live notifications listener (sorted client-side to avoid requiring a composite Firestore index)
   useEffect(() => {
     if (!authReady || !activeUid) return;
     const q = query(
       collection(db, 'notifications'),
       where('recipientUid', '==', activeUid),
-      orderBy('createdAt', 'desc'),
-      limit(25)
+      limit(50)
     );
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const docs = snap.docs.map((d) => d.data() as NotificationDoc);
+        const docs = snap.docs
+          .map((d) => d.data() as NotificationDoc)
+          .sort((a, b) => {
+            const at = (a.createdAt as Timestamp | null)?.toMillis?.() ?? 0;
+            const bt = (b.createdAt as Timestamp | null)?.toMillis?.() ?? 0;
+            return bt - at;
+          })
+          .slice(0, 25);
         setNotifications(docs);
 
         if (initialNotifLoadRef.current) {
@@ -323,10 +366,10 @@ function H7SKERApp() {
           loadUserTransactions(activeUid);
         }
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'notifications')
+      (err) => reportSnapshotError(err, OperationType.LIST, 'notifications')
     );
     return unsub;
-  }, [authReady, activeUid, loadUserTransactions]);
+  }, [authReady, activeUid, loadUserTransactions, reportSnapshotError]);
 
   const handleGoogleSignIn = async () => {
     setSigningIn(true);
@@ -411,10 +454,52 @@ function H7SKERApp() {
   if (!fbUser) {
     return (
       <AuthScreen
+        language={language}
+        onChangeLanguage={setLanguage}
+        t={t}
         onGoogleSignIn={handleGoogleSignIn}
         signingIn={signingIn}
         error={authError}
       />
+    );
+  }
+
+  if (accountLoadError && !onboarding && !userDoc) {
+    return (
+      <div className="min-h-screen bg-black text-white flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white text-black rounded-3xl p-7 sm:p-9 space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <H7BrandMark size={30} inverted />
+              <span className="font-display font-extrabold text-lg tracking-tight">H7SKER</span>
+            </div>
+            <LanguageSwitcher language={language} onChange={setLanguage} variant="light" compact />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-2xl font-extrabold">{t.accountLoadErrorTitle}</h1>
+            <p className="text-xs text-neutral-600 leading-relaxed">{t.accountLoadErrorBody}</p>
+            <p role="alert" className="text-xs font-mono text-rose-600 bg-rose-50 rounded-xl p-3 mt-2 break-words">
+              {accountLoadError}
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => loadUserAccount(fbUser)}
+              className="flex-1 py-3 rounded-xl bg-black hover:bg-neutral-800 text-white text-xs font-bold cursor-pointer"
+            >
+              {t.retry}
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="px-4 py-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-black text-xs font-bold cursor-pointer"
+            >
+              {t.signOut}
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -423,6 +508,9 @@ function H7SKERApp() {
       <OnboardingScreen
         email={fbUser.email ?? ''}
         initialDisplayName={fbUser.displayName ?? ''}
+        language={language}
+        onChangeLanguage={setLanguage}
+        t={t}
         onCreateWallet={handleCreateWallet}
         onSignOut={handleSignOut}
         submitting={onboardingBusy}
@@ -439,6 +527,7 @@ function H7SKERApp() {
         hasBiometric={biometricEnabled}
         hasPin={Boolean(pinHash)}
         pinHash={pinHash ?? ''}
+        t={t}
         onUnlock={() => setAppLocked(false)}
       />
     );
@@ -447,21 +536,21 @@ function H7SKERApp() {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   const navItems: { id: AppView; label: string; icon: typeof LayoutDashboard }[] = [
-    { id: 'overview', label: 'Wallet', icon: LayoutDashboard },
-    { id: 'send', label: 'Send', icon: Send },
-    { id: 'receive', label: 'Receive', icon: ArrowDownLeft },
-    { id: 'card', label: 'Mono', icon: CreditCard },
-    { id: 'history', label: 'Ledger', icon: History },
-    ...(isAdmin ? [{ id: 'admin' as AppView, label: 'Admin', icon: Shield }] : []),
+    { id: 'overview', label: t.navWallet, icon: LayoutDashboard },
+    { id: 'send', label: t.navSend, icon: Send },
+    { id: 'receive', label: t.navReceive, icon: ArrowDownLeft },
+    { id: 'card', label: t.navCard, icon: CreditCard },
+    { id: 'history', label: t.navLedger, icon: History },
+    ...(isAdmin ? [{ id: 'admin' as AppView, label: t.navAdmin, icon: Shield }] : []),
   ];
 
   const pageTitle: Record<AppView, string> = {
-    overview: activeWalletMode === 'legal' && legalWallet ? `Legal · ${legalWallet.currency}` : 'Coin Wallet',
-    send: 'Send',
-    receive: 'Receive',
-    card: 'Mono Card',
-    history: 'Ledger',
-    admin: 'Admin',
+    overview: activeWalletMode === 'legal' && legalWallet ? `${t.pageLegalWallet} · ${legalWallet.currency}` : t.pageCoinWallet,
+    send: t.pageSend,
+    receive: t.pageReceive,
+    card: t.pageMonoCard,
+    history: t.pageLedger,
+    admin: t.pageAdmin,
   };
 
   return (
@@ -532,7 +621,7 @@ function H7SKERApp() {
             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
           >
             <Settings className="w-4 h-4" />
-            Settings
+            {t.settings}
           </button>
           <button
             type="button"
@@ -543,7 +632,7 @@ function H7SKERApp() {
             className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-neutral-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
-            Sign out
+            {t.signOut}
           </button>
         </div>
       </aside>
@@ -561,6 +650,7 @@ function H7SKERApp() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher language={language} onChange={setLanguage} compact />
             {(biometricEnabled || pinHash) && (
               <button
                 type="button"
@@ -568,7 +658,7 @@ function H7SKERApp() {
                   playTap();
                   setAppLocked(true);
                 }}
-                aria-label="Lock wallet"
+                aria-label={t.lockWallet}
                 className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-neutral-300 hover:text-white transition-colors cursor-pointer"
               >
                 <Lock className="w-4 h-4" />
@@ -580,7 +670,7 @@ function H7SKERApp() {
                 playTap();
                 setSettingsModalOpen(true);
               }}
-              aria-label="Settings"
+              aria-label={t.settings}
               className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-neutral-300 hover:text-white transition-colors cursor-pointer"
             >
               <Settings className="w-4 h-4" />
@@ -591,7 +681,7 @@ function H7SKERApp() {
                 playTap();
                 setDrawerOpen(true);
               }}
-              aria-label={`Alerts (${unreadCount})`}
+              aria-label={`${t.alerts} (${unreadCount})`}
               className="relative inline-flex items-center justify-center min-w-[40px] min-h-[40px] px-3 rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-white transition-colors cursor-pointer"
             >
               <Bell className="w-4 h-4" />
@@ -605,6 +695,21 @@ function H7SKERApp() {
         </header>
 
         <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-8 py-6 sm:py-8">
+          {syncError && (
+            <div
+              role="alert"
+              className="mb-5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 px-4 py-3 text-xs font-mono flex items-center justify-between gap-3"
+            >
+              <span className="break-words">{syncError}</span>
+              <button
+                type="button"
+                onClick={() => setSyncError(null)}
+                className="shrink-0 font-bold text-white hover:underline cursor-pointer"
+              >
+                {t.close}
+              </button>
+            </div>
+          )}
           {view === 'overview' && (
             <OverviewView
               uid={userDoc.uid}
@@ -616,6 +721,7 @@ function H7SKERApp() {
               transactions={transactions}
               currency={currency}
               defaultHidden={privacyDefault}
+              t={t}
               onSwitchMode={setActiveWalletMode}
               onNavigate={setView}
               onOpenRedeemModal={() => setRedeemModalOpen(true)}
@@ -752,6 +858,8 @@ function H7SKERApp() {
         email={userDoc.email}
         legalWallet={legalWallet}
         currency={currency}
+        language={language}
+        t={t}
         hasPin={Boolean(pinHash)}
         requirePinOnOpen={requirePinOnOpen}
         biometricEnabled={biometricEnabled}
@@ -766,6 +874,7 @@ function H7SKERApp() {
             // Ignore
           }
         }}
+        onChangeLanguage={setLanguage}
         onLegalWalletCreated={(created) => {
           setLegalWallet(created);
           setActiveWalletMode('legal');

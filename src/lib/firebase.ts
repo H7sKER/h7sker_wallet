@@ -5,18 +5,63 @@ import {
   GoogleAuthProvider,
   indexedDBLocalPersistence,
   initializeAuth,
+  type Auth,
 } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  type Firestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = Capacitor.isNativePlatform()
-  ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
-  : getAuth(app);
+function createFirestoreInstance(): Firestore {
+  const dbId = firebaseConfig.firestoreDatabaseId?.trim();
+  const useCustomDbId = Boolean(dbId && dbId !== '(default)');
+  try {
+    return useCustomDbId
+      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, dbId)
+      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+  } catch {
+    return useCustomDbId ? getFirestore(app, dbId) : getFirestore(app);
+  }
+}
+
+export const db = createFirestoreInstance();
+
+function createAuthInstance(): Auth {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      return initializeAuth(app, { persistence: indexedDBLocalPersistence });
+    } catch {
+      return getAuth(app);
+    }
+  }
+  return getAuth(app);
+}
+
+export const auth = createAuthInstance();
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export async function testConnection(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('the client is offline')) {
+      console.error(
+        `Firestore unreachable for project "${firebaseConfig.projectId}". Ensure Cloud Firestore (default) database is created and enabled in Firebase Console.`
+      );
+    }
+  }
+}
+
+void testConnection();
 
 export enum OperationType {
   CREATE = 'create',
@@ -85,17 +130,35 @@ export function parseReadableError(error: unknown, fallback = 'Something went wr
   if (code === 'auth/unauthorized-domain') {
     return 'This sign-in domain is not authorized in Firebase Authentication.';
   }
+  if (code === 'auth/popup-blocked') {
+    return 'Sign-in popup was blocked by the browser. Allow popups and try again.';
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Sign-in popup was closed before finishing. Please try again.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error while connecting to Firebase Auth. Check your internet connection.';
+  }
   if (code === 'auth/invalid-credential' || code === 'auth/invalid-app-credential') {
-    return 'Google sign-in was rejected. Check the Android app registration and signing SHA-1/SHA-256 in Firebase.';
+    return 'Google sign-in was rejected. Check that google-services.json matches this Firebase project and the APK signing SHA-1/SHA-256 fingerprint.';
   }
   if (code === 'auth/invalid-api-key') {
     return 'The Firebase API key is invalid. Check the app Firebase configuration.';
+  }
+  if (code === 'failed-precondition' || raw.toLowerCase().includes('requires an index')) {
+    return 'Database index is missing for this query. Please reload the updated app version.';
+  }
+  if (raw.toLowerCase().includes('the client is offline') || raw.toLowerCase().includes('unavailable')) {
+    return 'Cannot reach Firebase Firestore right now. Check your internet connection and Firebase config.';
   }
   if (raw.toLowerCase().includes('the requested action is invalid')) {
     return 'Firebase rejected this sign-in action. Verify Google sign-in is enabled and the Android OAuth app is configured.';
   }
   if (raw.toLowerCase().includes('default firebaseapp is not initialized')) {
     return 'Android Firebase is not configured. Add the matching google-services.json and signing fingerprints in Firebase.';
+  }
+  if (raw.toLowerCase().includes('audience') || raw.toLowerCase().includes('mismatch')) {
+    return 'Firebase project mismatch between Android google-services.json and web firebase-applet-config.json.';
   }
 
   try {
@@ -106,6 +169,9 @@ export function parseReadableError(error: unknown, fallback = 'Something went wr
       }
       if (parsed.error.includes('Quota exceeded')) {
         return 'Daily database quota exceeded. Please try again after midnight Pacific.';
+      }
+      if (parsed.error.includes('requires an index')) {
+        return 'Database index is missing for this query. Please reload the updated app version.';
       }
       return parsed.error;
     }

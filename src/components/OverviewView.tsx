@@ -37,6 +37,7 @@ import {
   maskCardNumber,
   type DisplayCurrency,
 } from '../utils/walletLogic';
+import { getTranslations, type TranslationStrings } from '../utils/i18n';
 import { playSwitchSound, playTap } from '../utils/sound';
 import { BalanceChart } from './BalanceChart';
 import { HHXCoinBadge, HHXSymbol } from './HHXLogo';
@@ -51,6 +52,7 @@ interface OverviewViewProps {
   transactions: TransactionDoc[];
   currency: DisplayCurrency;
   defaultHidden: boolean;
+  t?: TranslationStrings;
   onSwitchMode: (mode: ActiveWalletMode) => void;
   onNavigate: (view: AppView) => void;
   onOpenRedeemModal: () => void;
@@ -70,6 +72,7 @@ export function OverviewView({
   transactions,
   currency,
   defaultHidden,
+  t = getTranslations('en'),
   onSwitchMode,
   onNavigate,
   onOpenRedeemModal,
@@ -127,7 +130,7 @@ export function OverviewView({
             }`}
           >
             <Coins className="w-3.5 h-3.5" />
-            Coin Wallet
+            {t.coinWallet}
           </button>
           <button
             type="button"
@@ -145,7 +148,7 @@ export function OverviewView({
             ) : (
               <Lock className="w-3.5 h-3.5" />
             )}
-            {legalWallet ? `Legal (${legalWallet.currency})` : 'Legal Wallet'}
+            {legalWallet ? `${t.pageLegalWallet} (${legalWallet.currency})` : t.legalWallet}
           </button>
         </div>
 
@@ -171,7 +174,7 @@ export function OverviewView({
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-neutral-500">
-                  <span>HHX Coin Balance</span>
+                  <span>{t.hhxCoinBalance}</span>
                   <button
                     type="button"
                     onClick={() => {
@@ -289,17 +292,17 @@ export function OverviewView({
           {/* Quick Action Dock */}
           <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 pt-2">
             {[
-              { label: 'Send', Icon: Send, action: () => onNavigate('send'), style: 'bg-black text-white hover:bg-neutral-800' },
-              { label: 'Receive', Icon: ArrowDownLeft, action: () => onNavigate('receive'), style: 'bg-black text-white hover:bg-neutral-800' },
-              { label: 'Redeem', Icon: Ticket, action: onOpenRedeemModal, style: 'bg-neutral-100 text-black hover:bg-neutral-200' },
+              { label: t.actionSend, Icon: Send, action: () => onNavigate('send'), style: 'bg-black text-white hover:bg-neutral-800' },
+              { label: t.actionReceive, Icon: ArrowDownLeft, action: () => onNavigate('receive'), style: 'bg-black text-white hover:bg-neutral-800' },
+              { label: t.actionRedeem, Icon: Ticket, action: onOpenRedeemModal, style: 'bg-neutral-100 text-black hover:bg-neutral-200' },
               {
-                label: 'Convert',
+                label: t.actionConvert,
                 Icon: ArrowLeftRight,
                 action: () => (legalWallet ? onOpenConvertModal() : onOpenSettingsModal()),
                 style: legalWallet ? 'bg-neutral-100 text-black hover:bg-neutral-200' : 'bg-neutral-100 text-neutral-400 hover:bg-neutral-200',
               },
-              { label: 'QR', Icon: QrCode, action: onOpenQRModal, style: 'bg-neutral-100 text-black hover:bg-neutral-200' },
-              { label: 'Settings', Icon: Settings, action: onOpenSettingsModal, style: 'bg-neutral-100 text-black hover:bg-neutral-200' },
+              { label: t.actionQr, Icon: QrCode, action: onOpenQRModal, style: 'bg-neutral-100 text-black hover:bg-neutral-200' },
+              { label: t.actionSettings, Icon: Settings, action: onOpenSettingsModal, style: 'bg-neutral-100 text-black hover:bg-neutral-200' },
             ].map(({ label, Icon, action, style }) => (
               <button
                 key={label}
@@ -327,7 +330,7 @@ export function OverviewView({
           <div className="bg-neutral-950 border border-white/10 rounded-3xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
-                Received
+                {t.received}
               </span>
               <ArrowDownLeft className="w-4 h-4 text-emerald-400" />
             </div>
@@ -336,7 +339,7 @@ export function OverviewView({
             </div>
             <div className="pt-4 border-t border-white/10 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
-                Sent
+                {t.sent}
               </span>
               <span className="font-mono text-sm font-bold text-rose-400 tabular-nums">
                 {balanceHidden ? '••••' : `-Ħ ${formatHHX(wallet.totalSentUnits)}`}
@@ -347,7 +350,7 @@ export function OverviewView({
           {/* Quick Send Contacts */}
           <div className="bg-neutral-950 border border-white/10 rounded-3xl p-6 space-y-3.5">
             <div className="flex items-center justify-between">
-              <span className="font-display font-bold text-sm text-white">Contacts</span>
+              <span className="font-display font-bold text-sm text-white">{t.contacts}</span>
               <button
                 type="button"
                 onClick={() => {
@@ -356,7 +359,7 @@ export function OverviewView({
                 }}
                 className="text-xs font-bold text-neutral-300 hover:text-white cursor-pointer"
               >
-                All
+                {t.all}
               </button>
             </div>
             {contacts.length === 0 ? (
@@ -422,7 +425,7 @@ export function OverviewView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 bg-white text-black rounded-3xl p-6 space-y-3">
           <div className="flex items-center justify-between pb-1">
-            <h2 className="font-display text-lg font-bold">Wallets</h2>
+            <h2 className="font-display text-lg font-bold">{t.wallets}</h2>
             <span className="font-mono text-xs font-bold text-neutral-400">{currency}</span>
           </div>
 
@@ -484,7 +487,7 @@ export function OverviewView({
 
         <div className="lg:col-span-7 bg-white text-black rounded-3xl p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold">Activity</h2>
+            <h2 className="font-display text-lg font-bold">{t.activity}</h2>
             <button
               type="button"
               onClick={() => {
@@ -494,13 +497,13 @@ export function OverviewView({
               className="inline-flex items-center gap-1 text-xs font-bold text-black hover:text-neutral-500 cursor-pointer"
             >
               <History className="w-3.5 h-3.5" />
-              All
+              {t.all}
             </button>
           </div>
 
           {recent.length === 0 ? (
             <div className="py-12 text-center border-t border-neutral-100 font-mono text-xs text-neutral-400">
-              No transactions
+              {t.noTransactions}
             </div>
           ) : (
             <div className="divide-y divide-neutral-100 border-t border-neutral-100">

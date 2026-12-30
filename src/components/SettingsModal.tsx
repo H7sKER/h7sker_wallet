@@ -5,6 +5,7 @@ import {
   Download,
   EyeOff,
   Fingerprint,
+  Globe,
   Landmark,
   Lock,
   LogOut,
@@ -19,6 +20,12 @@ import {
 import type { LegalCurrency, LegalWalletDoc, SoundTheme, TransactionDoc } from '../types/wallet';
 import { createLegalWallet, updateLegalWalletCurrency } from '../services/walletService';
 import { parseReadableError } from '../lib/firebase';
+import {
+  getTranslations,
+  LANGUAGE_LIST,
+  type AppLanguage,
+  type TranslationStrings,
+} from '../utils/i18n';
 import {
   hashSecurityPin,
   isValidPin,
@@ -48,6 +55,8 @@ interface SettingsModalProps {
   email: string;
   legalWallet: LegalWalletDoc | null;
   currency: DisplayCurrency;
+  language: AppLanguage;
+  t?: TranslationStrings;
   hasPin: boolean;
   requirePinOnOpen: boolean;
   biometricEnabled: boolean;
@@ -55,6 +64,7 @@ interface SettingsModalProps {
   transactions: TransactionDoc[];
   onClose: () => void;
   onChangeCurrency: (next: DisplayCurrency) => void;
+  onChangeLanguage: (next: AppLanguage) => void;
   onLegalWalletCreated: (wallet: LegalWalletDoc) => void;
   onPinUpdated: (hash: string | null) => void;
   onToggleRequirePinOnOpen: () => void;
@@ -71,6 +81,8 @@ export function SettingsModal({
   email,
   legalWallet,
   currency,
+  language,
+  t = getTranslations(language),
   hasPin,
   requirePinOnOpen,
   biometricEnabled,
@@ -78,6 +90,7 @@ export function SettingsModal({
   transactions,
   onClose,
   onChangeCurrency,
+  onChangeLanguage,
   onLegalWalletCreated,
   onPinUpdated,
   onToggleRequirePinOnOpen,
@@ -243,7 +256,7 @@ export function SettingsModal({
             <div className="w-8 h-8 rounded-xl bg-black text-white flex items-center justify-center">
               <Settings className="w-4 h-4" />
             </div>
-            <h2 className="font-display text-lg font-extrabold">Settings</h2>
+            <h2 className="font-display text-lg font-extrabold">{t.settings}</h2>
           </div>
           <button
             type="button"
@@ -251,22 +264,53 @@ export function SettingsModal({
               playTap();
               onClose();
             }}
-            aria-label="Close"
+            aria-label={t.close}
             className="p-2 -mr-2 rounded-lg text-neutral-500 hover:text-black hover:bg-neutral-100 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* 1. Legal Wallet Create / Currency */}
+        {/* 0. Language Selector */}
         <section className="space-y-3">
+          <div className="flex items-center gap-2 font-display font-bold text-sm">
+            <Globe className="w-4 h-4" />
+            {t.settingsLanguage}
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
+            {LANGUAGE_LIST.map((item) => {
+              const active = language === item.code;
+              return (
+                <button
+                  key={item.code}
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    onChangeLanguage(item.code);
+                  }}
+                  className={`py-2 px-1.5 rounded-xl text-center transition-colors cursor-pointer ${
+                    active ? 'bg-black text-white' : 'bg-neutral-100 text-black hover:bg-neutral-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold leading-tight">{item.nativeLabel}</div>
+                  <div className={`font-mono text-[10px] mt-0.5 ${active ? 'text-neutral-300' : 'text-neutral-500'}`}>
+                    {item.shortLabel}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 1. Legal Wallet Create / Currency */}
+        <section className="space-y-3 pt-4 border-t border-neutral-200">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-display font-bold text-sm">
               <Landmark className="w-4 h-4" />
-              Legal Wallet
+              {t.settingsLegalWallet}
             </div>
             <span className="font-mono text-[11px] font-bold uppercase text-neutral-500">
-              {legalWallet ? `${legalWallet.currency} · Active` : 'Not created'}
+              {legalWallet ? `${legalWallet.currency} · ${t.active}` : t.notCreated}
             </span>
           </div>
 
@@ -303,7 +347,7 @@ export function SettingsModal({
               disabled={creatingLegal}
               className="w-full py-3 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
             >
-              {creatingLegal ? 'Creating...' : `Create Legal Wallet (${selectedLegalCurrency})`}
+              {creatingLegal ? t.creating : `${t.createLegalWallet} (${selectedLegalCurrency})`}
             </button>
           ) : legalWallet.balanceMinor === 0 && selectedLegalCurrency !== legalWallet.currency ? (
             <button
@@ -312,7 +356,7 @@ export function SettingsModal({
               disabled={creatingLegal}
               className="w-full py-2.5 rounded-xl bg-neutral-900 hover:bg-black text-white text-xs font-bold cursor-pointer"
             >
-              {creatingLegal ? 'Updating...' : `Switch to ${selectedLegalCurrency}`}
+              {creatingLegal ? t.loading : `${t.switchCurrency} ${selectedLegalCurrency}`}
             </button>
           ) : null}
 
@@ -329,9 +373,9 @@ export function SettingsModal({
                 <Fingerprint className="w-5 h-5" />
               </div>
               <div>
-                <div className="text-sm font-bold">Fingerprint Lock</div>
+                <div className="text-sm font-bold">{t.fingerprintLock}</div>
                 <div className="font-mono text-[10px] text-neutral-500 uppercase">
-                  {biometricEnabled ? 'Active' : bioAvailable ? 'Sensor Ready' : 'Device Sensor'}
+                  {biometricEnabled ? t.active : bioAvailable ? t.sensorReady : t.deviceSensor}
                 </div>
               </div>
             </div>
@@ -343,7 +387,7 @@ export function SettingsModal({
                 biometricEnabled ? 'bg-black text-white' : 'bg-neutral-100 text-black hover:bg-neutral-200'
               }`}
             >
-              {bioBusy ? '...' : biometricEnabled ? 'On' : 'Enable'}
+              {bioBusy ? '...' : biometricEnabled ? t.on : t.enable}
             </button>
           </div>
 
@@ -362,7 +406,7 @@ export function SettingsModal({
               className="w-full py-2.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-black text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
             >
               <Lock className="w-3.5 h-3.5" />
-              Lock Now
+              {t.lockNow}
             </button>
           )}
         </section>
@@ -498,7 +542,7 @@ export function SettingsModal({
 
         {/* 5. Display Currency & Privacy */}
         <section className="space-y-3 pt-4 border-t border-neutral-200">
-          <div className="text-sm font-bold">Display Currency</div>
+            <div className="text-sm font-bold">{t.displayCurrency}</div>
           <div className="grid grid-cols-5 gap-1.5">
             {LEGAL_CURRENCY_LIST.map((meta) => (
               <button
@@ -520,7 +564,7 @@ export function SettingsModal({
           <div className="flex items-center justify-between pt-2">
             <div className="flex items-center gap-2 text-sm font-bold">
               <EyeOff className="w-4 h-4" />
-              Privacy Mode
+              {t.privacyMode}
             </div>
             <button
               type="button"
@@ -532,7 +576,7 @@ export function SettingsModal({
                 privacyDefault ? 'bg-black text-white' : 'bg-neutral-100 text-neutral-500'
               }`}
             >
-              {privacyDefault ? 'On' : 'Off'}
+              {privacyDefault ? t.on : t.off}
             </button>
           </div>
         </section>
@@ -546,7 +590,7 @@ export function SettingsModal({
             className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
           >
             <Package className="w-4 h-4" />
-            {zipBusy ? 'Packing ZIP...' : 'Download H7SKER APK Project (.zip)'}
+            {zipBusy ? t.packingZip : t.downloadZip}
           </button>
           {zipStatus && (
             <div className="text-center font-mono text-[11px] font-bold text-emerald-600">
@@ -561,7 +605,7 @@ export function SettingsModal({
             className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 disabled:opacity-40 text-black text-xs font-bold cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            Export Ledger CSV
+            {t.exportCsv}
           </button>
         </section>
 
@@ -588,7 +632,7 @@ export function SettingsModal({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-neutral-100 hover:bg-rose-50 text-rose-600 text-xs font-bold cursor-pointer shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Sign out
+            {t.signOut}
           </button>
         </section>
       </div>

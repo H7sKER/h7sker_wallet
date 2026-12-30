@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Fingerprint, Lock, ShieldCheck } from 'lucide-react';
 import { verifyBiometric } from '../utils/biometrics';
 import { hashSecurityPin } from '../utils/walletLogic';
+import { getTranslations, type TranslationStrings } from '../utils/i18n';
 import { playErrorSound, playTap, playUnlockSound } from '../utils/sound';
 import { H7BrandMark } from './HHXLogo';
 
@@ -11,6 +12,7 @@ interface BiometricLockScreenProps {
   hasBiometric: boolean;
   hasPin: boolean;
   pinHash: string;
+  t?: TranslationStrings;
   onUnlock: () => void;
 }
 
@@ -20,6 +22,7 @@ export function BiometricLockScreen({
   hasBiometric,
   hasPin,
   pinHash,
+  t = getTranslations('en'),
   onUnlock,
 }: BiometricLockScreenProps) {
   const [pinInput, setPinInput] = useState('');
@@ -36,11 +39,11 @@ export function BiometricLockScreen({
         onUnlock();
       } else {
         playErrorSound();
-        setError('Verification failed.');
+        setError(t.verificationFailed);
       }
     } catch {
       playErrorSound();
-      setError('Biometric cancelled.');
+      setError(t.biometricCancelled);
     } finally {
       setScanning(false);
     }
@@ -56,7 +59,7 @@ export function BiometricLockScreen({
     } else {
       playErrorSound();
       setPinInput('');
-      setError('Incorrect PIN.');
+      setError(t.incorrectPin);
     }
   };
 
@@ -80,12 +83,12 @@ export function BiometricLockScreen({
               className={`w-24 h-24 rounded-full bg-white text-black mx-auto flex items-center justify-center transition-transform active:scale-95 cursor-pointer ${
                 scanning ? 'animate-scan-pulse' : 'hover:scale-105'
               }`}
-              aria-label="Unlock with fingerprint"
+              aria-label={t.touchToUnlock}
             >
               <Fingerprint className="w-11 h-11" />
             </button>
             <div className="text-xs font-semibold text-neutral-300 tracking-wider uppercase">
-              {scanning ? 'Scanning...' : 'Touch to unlock'}
+              {scanning ? t.scanning : t.touchToUnlock}
             </div>
           </div>
         )}
@@ -103,7 +106,7 @@ export function BiometricLockScreen({
                   setPinInput(e.target.value.replace(/\D/g, '').slice(0, 4));
                   setError(null);
                 }}
-                placeholder="4-digit PIN"
+                placeholder={t.pinPlaceholder}
                 className="w-full pl-10 pr-4 py-3.5 rounded-xl bg-neutral-900 border border-neutral-800 focus:border-white text-white placeholder:text-neutral-500 outline-none font-mono text-center text-lg tracking-[0.4em]"
               />
             </div>
@@ -113,7 +116,7 @@ export function BiometricLockScreen({
               onClick={() => playTap()}
               className="w-full py-3 rounded-xl bg-white hover:bg-neutral-200 disabled:opacity-30 text-black font-bold text-sm transition-colors cursor-pointer"
             >
-              Unlock
+              {t.unlock}
             </button>
           </form>
         )}
@@ -128,7 +131,7 @@ export function BiometricLockScreen({
             className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl bg-white text-black font-bold text-sm cursor-pointer"
           >
             <ShieldCheck className="w-4 h-4" />
-            Continue
+            {t.unlock}
           </button>
         )}
 
