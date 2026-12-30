@@ -20,7 +20,7 @@ def envKeyPass = System.getenv("KEY_PASSWORD") ?: keystoreProps["keyPassword"]
 
 android {
     namespace "com.h7sker.wallet"
-    compileSdk rootProject.ext.compileSdkVersion
+    compileSdk = rootProject.ext.compileSdkVersion
 
     defaultConfig {
         applicationId "com.h7sker.wallet"
