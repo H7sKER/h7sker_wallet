@@ -55,16 +55,17 @@ export function buildDetailedPackageJson(rawPackageJson: string): string {
     },
     dependencies: {
       ...(parsed.dependencies ?? {}),
-      '@capacitor/android': '^6.1.2',
-      '@capacitor/app': '^6.0.1',
-      '@capacitor/core': '^6.1.2',
-      '@capacitor/haptics': '^6.0.1',
-      '@capacitor/splash-screen': '^6.0.2',
-      '@capacitor/status-bar': '^6.0.1',
+      '@capacitor-firebase/authentication': '^9.0.0',
+      '@capacitor/android': '^9.0.0',
+      '@capacitor/app': '^9.0.0',
+      '@capacitor/core': '^9.0.0',
+      '@capacitor/haptics': '^9.0.0',
+      '@capacitor/splash-screen': '^9.0.0',
+      '@capacitor/status-bar': '^9.0.0',
     },
     devDependencies: {
       ...(parsed.devDependencies ?? {}),
-      '@capacitor/cli': '^6.1.2',
+      '@capacitor/cli': '^9.0.0',
     },
   };
 
@@ -91,6 +92,10 @@ export const CAPACITOR_CONFIG_JSON = `{
     }
   },
   "plugins": {
+    "FirebaseAuthentication": {
+      "providers": ["google.com"],
+      "skipNativeAuth": true
+    },
     "SplashScreen": {
       "launchShowDuration": 1200,
       "backgroundColor": "#000000",
@@ -117,8 +122,8 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.5.0'
-        classpath 'com.google.gms:google-services:4.4.2'
+        classpath 'com.android.tools.build:gradle:9.4.1'
+        classpath 'com.google.gms:google-services:4.5.0'
     }
 }
 
@@ -155,27 +160,29 @@ android.nonTransitiveRClass=true
 `;
 
 export const ANDROID_VARIABLES_GRADLE = `ext {
-    minSdkVersion = 23
-    compileSdkVersion = 34
-    targetSdkVersion = 34
-    androidxActivityVersion = '1.9.1'
-    androidxAppCompatVersion = '1.7.0'
-    androidxCoordinatorLayoutVersion = '1.2.0'
-    androidxCoreVersion = '1.13.1'
-    androidxFragmentVersion = '1.8.2'
+    minSdkVersion = 26
+    compileSdkVersion = 37
+    targetSdkVersion = 37
+    androidxActivityVersion = '1.13.0'
+    androidxAppCompatVersion = '1.8.0'
+    androidxCoordinatorLayoutVersion = '1.3.0'
+    androidxCoreVersion = '1.19.1'
+    androidxFragmentVersion = '1.9.1'
     androidxBiometricVersion = '1.1.0'
-    coreSplashScreenVersion = '1.0.1'
-    androidxWebkitVersion = '1.11.0'
+    coreSplashScreenVersion = '1.2.0'
+    androidxWebkitVersion = '1.17.1'
     junitVersion = '4.13.2'
-    androidxJunitVersion = '1.2.1'
-    androidxEspressoCoreVersion = '3.6.1'
-    cordovaAndroidVersion = '10.1.1'
+    androidxJunitVersion = '1.3.0'
+    androidxEspressoCoreVersion = '3.7.0'
+    cordovaAndroidVersion = '15.1.0'
+    androidxWindowVersion = '1.5.1'
+    rgcfaIncludeGoogle = true
 }
 `;
 
 export const GRADLE_WRAPPER_PROPERTIES = `distributionBase=GRADLE_USER_HOME
 distributionPath=wrapper/dists
-distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-all.zip
+distributionUrl=https\\://services.gradle.org/distributions/gradle-9.8.2-all.zip
 networkTimeout=10000
 validateDistributionUrl=true
 zipStoreBase=GRADLE_USER_HOME
@@ -365,7 +372,7 @@ export const ANDROID_MANIFEST_XML = `<?xml version="1.0" encoding="utf-8"?>
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
             android:exported="true"
             android:label="@string/title_activity_main"
             android:launchMode="singleTask"
@@ -403,12 +410,14 @@ export const MAIN_ACTIVITY_JAVA = `package ${H7_APP_ID};
 import android.os.Bundle;
 import android.view.Window;
 import android.graphics.Color;
+import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        EdgeToEdge.enable(this);
         Window window = getWindow();
         if (window != null) {
             window.setStatusBarColor(Color.BLACK);
@@ -534,6 +543,7 @@ export const ANDROID_GITIGNORE = `*.iml
 *.jks
 *.keystore
 keystore.properties
+app/google-services.json
 `;
 
 export const KEYSTORE_PROPERTIES_EXAMPLE = `# Copy to android/keystore.properties for local signed release builds
@@ -568,19 +578,34 @@ jobs:
         with:
           node-version: 20
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
-      - name: Install Android SDK 34 platform & build-tools
+      - name: Install Android SDK 37 platform & build-tools
         run: |
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Configure Firebase Android app
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: \${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          fi
+          if [ ! -s android/app/google-services.json ]; then
+            echo "::error::Add google-services.json or set GOOGLE_SERVICES_JSON_BASE64 before building."
+            exit 1
+          fi
+          node -e "const c=require('./android/app/google-services.json'); const ok=(c.client||[]).some(x=>x.client_info?.android_client_info?.package_name==='com.h7sker.wallet'); if(!ok) throw new Error('google-services.json is not registered for com.h7sker.wallet');"
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -591,7 +616,7 @@ jobs:
       - name: Ensure Capacitor Android packages & sync project
         run: |
           if ! node -e "require('@capacitor/core')" >/dev/null 2>&1; then
-            npm install --no-save --legacy-peer-deps @capacitor/core@^6.1.2 @capacitor/cli@^6.1.2 @capacitor/android@^6.1.2
+            npm install --no-save --legacy-peer-deps @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/android@^9.0.0 @capacitor-firebase/authentication@^9.0.0
           fi
           if [ ! -d "android" ]; then
             npx cap add android
@@ -604,7 +629,7 @@ jobs:
           mkdir -p gradle/wrapper app/libs app/src/main/jniLibs
           if [ ! -s gradle/wrapper/gradle-wrapper.jar ]; then
             curl -sSL -o gradle/wrapper/gradle-wrapper.jar \\
-              https://raw.githubusercontent.com/gradle/gradle/v8.7.0/gradle/wrapper/gradle-wrapper.jar
+              https://raw.githubusercontent.com/gradle/gradle/v9.8.2/gradle/wrapper/gradle-wrapper.jar
           fi
           chmod +x gradlew
 
@@ -615,31 +640,16 @@ jobs:
           SECRET_KEY_ALIAS: \${{ secrets.KEY_ALIAS }}
           SECRET_KEY_PASSWORD: \${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$SECRET_KEYSTORE_BASE64" ]; then
-            echo "$SECRET_KEYSTORE_BASE64" | base64 --decode > android/h7sker-release.jks
-            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
-            echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> $GITHUB_ENV
-            echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
-            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> $GITHUB_ENV
-            echo "Using repository signing keystore."
-          else
-            AUTO_PASS="h7sker-\${GITHUB_RUN_ID}"
-            keytool -genkeypair -v \\
-              -keystore android/h7sker-release.jks \\
-              -storetype PKCS12 \\
-              -keyalg RSA \\
-              -keysize 2048 \\
-              -validity 10000 \\
-              -alias h7sker \\
-              -storepass "$AUTO_PASS" \\
-              -keypass "$AUTO_PASS" \\
-              -dname "CN=H7SKER, OU=Mobile, O=H7SKER, L=Global, S=NA, C=US"
-            echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
-            echo "KEYSTORE_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
-            echo "KEY_ALIAS=h7sker" >> $GITHUB_ENV
-            echo "KEY_PASSWORD=$AUTO_PASS" >> $GITHUB_ENV
-            echo "Generated automatic release signing keystore for this build."
+          if [ -z "$SECRET_KEYSTORE_BASE64" ] || [ -z "$SECRET_KEYSTORE_PASSWORD" ] || [ -z "$SECRET_KEY_ALIAS" ] || [ -z "$SECRET_KEY_PASSWORD" ]; then
+            echo "::error::Set KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD repository secrets."
+            exit 1
           fi
+          printf '%s' "$SECRET_KEYSTORE_BASE64" | base64 --decode > android/h7sker-release.jks
+          echo "KEYSTORE_PATH=h7sker-release.jks" >> $GITHUB_ENV
+          echo "KEYSTORE_PASSWORD=$SECRET_KEYSTORE_PASSWORD" >> $GITHUB_ENV
+          echo "KEY_ALIAS=$SECRET_KEY_ALIAS" >> $GITHUB_ENV
+          echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> $GITHUB_ENV
+          echo "Using persistent repository signing keystore."
 
       - name: Build Signed Release APK & Debug APK
         working-directory: android
@@ -691,14 +701,25 @@ export const APK_BUILD_README_MD = `# H7SKER — Android APK Build & Auto-Publis
 1. Extract this ZIP and push all files (including \`.github/workflows/publish.yml\` and \`android/\`) to a GitHub repository (\`main\` branch).
 2. GitHub Actions automatically runs **Publish H7SKER Signed APK** (\`publish.yml\`), builds the web app, syncs Capacitor Android, signs the APK, verifies the signature & \`lib/\` entries, and publishes \`H7SKER-signed-release.apk\` + \`H7SKER-debug.apk\` in **Releases** and **Artifacts**.
 
-## Optional Persistent Signing Secrets
-Set these GitHub Repository Secrets for consistent upgrade signatures across releases:
+## Firebase Native Google Sign-In
+Register the \`com.h7sker.wallet\` Android app in Firebase, enable Google sign-in, add the release key's SHA-1 and SHA-256 fingerprints, and download \`google-services.json\`. Set \`GOOGLE_SERVICES_JSON_BASE64\` as a GitHub Actions secret.
+This native sign-in build requires Android 8.0 (API 26) or newer.
+
+## Persistent Release Signing Secrets
+Native Google sign-in needs the same signing certificate for every release. Set these GitHub Repository Secrets:
 - \`KEYSTORE_BASE64\` — Base64-encoded \`.jks\` file
 - \`KEYSTORE_PASSWORD\` — Keystore password
 - \`KEY_ALIAS\` — Key alias
 - \`KEY_PASSWORD\` — Key password
 
-If omitted, \`publish.yml\` generates a 2048-bit RSA keystore automatically during CI.
+Create the key once and keep it secure:
+\`\`\`bash
+keytool -genkeypair -v -keystore h7sker-release.jks -storetype PKCS12 -keyalg RSA -keysize 2048 -validity 10000 -alias h7sker
+keytool -list -v -keystore h7sker-release.jks -alias h7sker
+base64 h7sker-release.jks | tr -d '\\n'
+\`\`\`
+
+The workflow requires Firebase Android configuration and these persistent signing secrets. Older APKs signed with temporary keys cannot be upgraded in place; uninstall them before installing the first persistent-key build.
 
 ## Local Build
 \`\`\`bash

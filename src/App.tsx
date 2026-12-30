@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithCredential,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   doc,
@@ -29,7 +38,6 @@ import {
   handleFirestoreError,
   OperationType,
   parseReadableError,
-  testConnection,
 } from './lib/firebase';
 import {
   checkIsAdmin,
@@ -126,7 +134,6 @@ function H7SKERApp() {
   const initialNotifLoadRef = useRef(true);
 
   useEffect(() => {
-    testConnection();
     const unsub = onAuthStateChanged(auth, (user) => {
       setFbUser(user);
       setAuthReady(true);
@@ -325,7 +332,16 @@ function H7SKERApp() {
     setSigningIn(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      if (Capacitor.isNativePlatform()) {
+        const result = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+        const idToken = result.credential?.idToken;
+        if (!idToken) {
+          throw new Error('Google sign-in did not return an ID token.');
+        }
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+      } else {
+        await signInWithPopup(auth, googleProvider);
+      }
     } catch (err) {
       setAuthError(parseReadableError(err, 'Sign-in cancelled.'));
     } finally {

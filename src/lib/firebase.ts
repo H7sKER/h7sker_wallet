@@ -1,12 +1,20 @@
+import { Capacitor } from '@capacitor/core';
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+export const auth = Capacitor.isNativePlatform()
+  ? initializeAuth(app, { persistence: indexedDBLocalPersistence })
+  : getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -66,6 +74,30 @@ export function handleFirestoreError(
 export function parseReadableError(error: unknown, fallback = 'Something went wrong. Please try again.'): string {
   if (!error) return fallback;
   const raw = error instanceof Error ? error.message : String(error);
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : '';
+
+  if (code === 'auth/operation-not-allowed') {
+    return 'Google sign-in is disabled. Enable Google in Firebase Authentication sign-in providers.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'This sign-in domain is not authorized in Firebase Authentication.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/invalid-app-credential') {
+    return 'Google sign-in was rejected. Check the Android app registration and signing SHA-1/SHA-256 in Firebase.';
+  }
+  if (code === 'auth/invalid-api-key') {
+    return 'The Firebase API key is invalid. Check the app Firebase configuration.';
+  }
+  if (raw.toLowerCase().includes('the requested action is invalid')) {
+    return 'Firebase rejected this sign-in action. Verify Google sign-in is enabled and the Android OAuth app is configured.';
+  }
+  if (raw.toLowerCase().includes('default firebaseapp is not initialized')) {
+    return 'Android Firebase is not configured. Add the matching google-services.json and signing fingerprints in Firebase.';
+  }
+
   try {
     const parsed = JSON.parse(raw) as Partial<FirestoreErrorInfo>;
     if (parsed && typeof parsed.error === 'string') {
@@ -84,18 +116,4 @@ export function parseReadableError(error: unknown, fallback = 'Something went wr
     return 'Action blocked by security rules. Please check card details, balance, or code status.';
   }
   return raw || fallback;
-}
-
-let connectionTested = false;
-
-export async function testConnection(): Promise<void> {
-  if (connectionTested) return;
-  connectionTested = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
 }

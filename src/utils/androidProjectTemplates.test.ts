@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import fs from 'node:fs';
 import {
   buildDetailedPackageJson,
   getAndroidProjectFiles,
@@ -23,6 +22,7 @@ test('buildDetailedPackageJson includes Capacitor deps, Android scripts, and met
   assert.ok(out.dependencies['@capacitor/core']);
   assert.ok(out.dependencies['@capacitor/android']);
   assert.ok(out.dependencies['@capacitor/haptics']);
+  assert.ok(out.dependencies['@capacitor-firebase/authentication']);
   assert.ok(out.devDependencies['@capacitor/cli']);
   assert.ok(out.scripts['android:release'].includes('assembleRelease'));
   assert.ok(out.scripts['android:debug'].includes('assembleDebug'));
@@ -56,6 +56,12 @@ test('getAndroidProjectFiles includes complete Gradle, manifest permissions, sig
     assert.ok(byPath.has(p), `Missing required project file: ${p}`);
   }
 
+  const capacitorConfig = JSON.parse(byPath.get('capacitor.config.json')!);
+  assert.deepEqual(capacitorConfig.plugins.FirebaseAuthentication.providers, ['google.com']);
+  assert.equal(capacitorConfig.plugins.FirebaseAuthentication.skipNativeAuth, true);
+  assert.ok(byPath.get('android/variables.gradle')!.includes('rgcfaIncludeGoogle = true'));
+  assert.ok(byPath.get('android/gradle/wrapper/gradle-wrapper.properties')!.includes('gradle-9.8.2-all.zip'));
+
   const manifest = byPath.get('android/app/src/main/AndroidManifest.xml')!;
   for (const perm of [
     'android.permission.INTERNET',
@@ -85,9 +91,6 @@ test('getAndroidProjectFiles includes complete Gradle, manifest permissions, sig
   assert.ok(publishYml.includes('gradle-wrapper.jar'));
   assert.ok(publishYml.includes(H7_APP_NAME));
 
-  // Verify the bundled real Gradle 8.7 wrapper JAR exists and is valid ZIP archive magic bytes (PK)
-  const jarBuf = fs.readFileSync('public/android-wrapper/gradle-wrapper.jar');
-  assert.ok(jarBuf.length > 30000, 'gradle-wrapper.jar should be full official binary');
-  assert.equal(jarBuf[0], 0x50); // 'P'
-  assert.equal(jarBuf[1], 0x4b); // 'K'
+  assert.ok(publishYml.includes('gradle/wrapper/gradle-wrapper.jar'));
+  assert.ok(publishYml.includes('gradle/v9.8.2/gradle/wrapper/gradle-wrapper.jar'));
 });

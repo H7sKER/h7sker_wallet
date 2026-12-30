@@ -18,6 +18,10 @@
     }
   },
   "plugins": {
+    "FirebaseAuthentication": {
+      "providers": ["google.com"],
+      "skipNativeAuth": true
+    },
     "SplashScreen": {
       "launchShowDuration": 1200,
       "backgroundColor": "#000000",
