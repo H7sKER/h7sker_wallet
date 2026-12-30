@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "182853064652",
+    "firebase_url": "https://h7sker-a571f-default-rtdb.firebaseio.com",
+    "project_id": "h7sker-a571f",
+    "storage_bucket": "h7sker-a571f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:182853064652:android:9af6c5d898287039ceaf69",
+        "android_client_info": {
+          "package_name": "com.h7sker.wallet"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCKeeKIkLp6PNxHA2yyP3wdWiiT8aH52hs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
