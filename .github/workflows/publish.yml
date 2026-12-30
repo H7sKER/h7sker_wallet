@@ -33,24 +33,23 @@ jobs:
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-        with:
-          cmdline-tools-version: "20.0"
-          packages: |
-            platform-tools
-            platforms;android-34
-            build-tools;34.0.3
 
-      - name: Accept Android SDK licenses & verify packages
+      - name: Accept Android SDK licenses & install packages
         env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: |
           set -euo pipefail
-          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | head -n 1)"
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -name sdkmanager -type f | head -n 1)"
           fi
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null
-          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --list_installed
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-34"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "build-tools;34.0.3"
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --list_installed
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
