@@ -34,7 +34,7 @@ jobs:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         with:
-          cmdline-tools-version: "11.0"
+          cmdline-tools-version: "20.0"
           packages: |
             platform-tools
             platforms;android-34
