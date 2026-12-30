@@ -109,14 +109,20 @@ export function NotificationDrawer({
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-xs">
-      <div className="w-full max-w-md bg-white text-black h-full flex flex-col safe-top-pad safe-bottom-pad">
-        <div className="px-6 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex justify-end bg-black/80 backdrop-blur-md animate-fade-in"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-neutral-950 text-white border-l border-white/10 h-full flex flex-col safe-top-pad safe-bottom-pad"
+      >
+        <div className="shrink-0 px-5 py-4 border-b border-white/10 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Bell className="w-5 h-5" />
-            <h2 className="font-display text-lg font-bold">Alerts</h2>
+            <h2 className="font-display text-lg font-extrabold">Alerts</h2>
             {unreadCount > 0 && (
-              <span className="text-xs font-mono font-bold text-black">
+              <span className="text-xs font-mono font-bold text-emerald-400">
                 ({unreadCount})
               </span>
             )}
@@ -129,7 +135,7 @@ export function NotificationDrawer({
                   playTap();
                   onMarkAllRead();
                 }}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-black hover:text-neutral-600 px-2.5 py-1.5 rounded-lg bg-neutral-100 cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-xs font-bold text-white hover:bg-white/20 px-3 py-1.5 rounded-full bg-white/10 cursor-pointer whitespace-nowrap transition-colors"
               >
                 <CheckCheck className="w-3.5 h-3.5" />
                 Read all
@@ -142,18 +148,18 @@ export function NotificationDrawer({
                 onClose();
               }}
               aria-label="Close notifications"
-              className="p-2 rounded-lg hover:bg-neutral-100 text-neutral-600 cursor-pointer"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 active:scale-90 text-white flex items-center justify-center shrink-0 transition-all cursor-pointer"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-neutral-100">
+        <div className="flex-1 scroll-touch divide-y divide-white/8">
           {notifications.length === 0 ? (
             <div className="px-6 py-20 text-center space-y-2">
               <Bell className="w-8 h-8 text-neutral-300 mx-auto" />
-              <p className="font-display font-semibold text-base text-black">
+              <p className="font-display font-semibold text-base text-neutral-400">
                 No alerts
               </p>
             </div>
@@ -169,11 +175,11 @@ export function NotificationDrawer({
                     playTap();
                     if (!item.read) onMarkOneRead(item.notifId);
                   }}
-                  className={`w-full text-left px-6 py-4 flex items-start gap-3 transition-colors cursor-pointer ${
-                    item.read ? 'bg-white hover:bg-neutral-50' : 'bg-neutral-100 hover:bg-neutral-200/70'
+                  className={`w-full text-left px-5 py-4 flex items-start gap-3 transition-colors cursor-pointer ${
+                    item.read ? 'bg-transparent hover:bg-white/5' : 'bg-white/[0.06] hover:bg-white/[0.09]'
                   }`}
                 >
-                  <div className="w-9 h-9 rounded-xl bg-black text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-9 h-9 rounded-xl bg-white text-black flex items-center justify-center shrink-0 mt-0.5">
                     {item.type === 'redeem' ? (
                       <Ticket className="w-4 h-4" />
                     ) : isConvert ? (
@@ -186,14 +192,14 @@ export function NotificationDrawer({
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-sm text-black truncate">
+                      <span className="font-bold text-sm text-white truncate">
                         {item.title}
                       </span>
                       <span className="text-[11px] text-neutral-500 whitespace-nowrap shrink-0">
                         {formatTimestamp(item.createdAt)}
                       </span>
                     </div>
-                    <p className="text-xs text-neutral-600 mt-1 truncate">{item.message}</p>
+                    <p className="text-xs text-neutral-400 mt-1 truncate">{item.message}</p>
                   </div>
                 </button>
               );

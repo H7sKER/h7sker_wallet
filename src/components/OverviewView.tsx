@@ -313,7 +313,7 @@ export function OverviewView({
                 }}
                 className="flex flex-col items-center gap-1.5 group cursor-pointer"
               >
-                <span className={`w-12 h-12 rounded-2xl inline-flex items-center justify-center transition-colors ${style}`}>
+                <span className={`w-12 h-12 rounded-2xl inline-flex items-center justify-center transition-all active:scale-90 group-hover:scale-[1.03] shadow-xs ${style}`}>
                   <Icon className="w-5 h-5" />
                 </span>
                 <span className="text-[11px] font-bold text-neutral-600 group-hover:text-black">
@@ -365,7 +365,7 @@ export function OverviewView({
             {contacts.length === 0 ? (
               <div className="py-2 font-mono text-xs text-neutral-600">—</div>
             ) : (
-              <div className="flex items-center gap-3 overflow-x-auto pb-1">
+              <div className="flex items-center gap-3 scroll-x-touch pb-1">
                 {contacts.slice(0, 5).map((c) => (
                   <button
                     key={c.uid}
@@ -471,7 +471,7 @@ export function OverviewView({
                   Legal {legalWallet ? legalWallet.currency : ''}
                 </div>
                 <div className="font-mono text-[11px] text-neutral-500">
-                  {legalWallet ? 'Fiat ledger' : 'Settings → Create'}
+                  {legalWallet ? 'Multi-currency' : 'Tap to activate'}
                 </div>
               </div>
             </div>

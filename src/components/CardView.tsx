@@ -154,7 +154,7 @@ export function CardView({ uid, username, card, onCardUpdated }: CardViewProps) 
             type="button"
             onClick={handleToggleFreeze}
             disabled={busy !== null}
-            className={`inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl text-sm font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+            className={`inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl text-sm font-bold transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 ${
               card.frozen
                 ? 'bg-neutral-100 hover:bg-neutral-200 text-emerald-700'
                 : 'bg-neutral-100 hover:bg-neutral-200 text-rose-600'
@@ -168,7 +168,7 @@ export function CardView({ uid, username, card, onCardUpdated }: CardViewProps) 
             type="button"
             onClick={handleRotateCVV}
             disabled={busy !== null}
-            className="inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl bg-black hover:bg-neutral-800 text-white text-sm font-bold transition-colors cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl bg-black hover:bg-neutral-800 active:scale-[0.98] text-white text-sm font-bold transition-all cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${busy === 'cvv' ? 'animate-spin' : ''}`} />
             {busy === 'cvv' ? '...' : 'Rotate CVV'}

@@ -201,93 +201,112 @@ export function HistoryView({ currentUid, transactions, currency, loading }: His
       )}
 
       {selectedTx && (
-        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad">
-          <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-5 animate-sheet-up max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold">Receipt</h3>
-              <button
-                type="button"
-                onClick={() => {
-                  playTap();
-                  setSelectedTx(null);
-                }}
-                aria-label="Close"
-                className="p-1.5 rounded-lg hover:bg-neutral-100 text-neutral-500 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="bg-neutral-100 rounded-2xl p-5 text-center space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                {getTypeLabel(selectedTx, selectedTx.type !== 'convert' && selectedTx.recipientUid === currentUid)}
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Receipt"
+          onClick={() => {
+            playTap();
+            setSelectedTx(null);
+          }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4 safe-top-pad"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white text-black rounded-t-[28px] sm:rounded-[28px] flex flex-col max-h-[88dvh] overflow-hidden animate-sheet-up shadow-2xl"
+          >
+            <div className="shrink-0 bg-white border-b border-neutral-100">
+              <div className="flex justify-center pt-2.5 pb-1 sm:hidden">
+                <div className="w-10 h-1 rounded-full bg-neutral-200" />
               </div>
-              <div
-                className={`inline-flex items-center gap-1.5 font-mono text-3xl font-bold tabular-nums ${
-                  selectedTx.type === 'convert'
-                    ? 'text-black'
-                    : selectedTx.recipientUid === currentUid
-                      ? 'text-emerald-600'
-                      : 'text-rose-600'
-                }`}
-              >
-                {selectedTx.type === 'convert' ? '⇄ ' : selectedTx.recipientUid === currentUid ? '+' : '-'}
-                <HHXSymbol size={22} />
-                {formatHHX(selectedTx.amountUnits)}
-              </div>
-              <div className="font-mono text-xs text-neutral-500 tabular-nums">
-                {formatFiat(selectedTx.amountUnits, currency)}
+              <div className="flex items-center justify-between px-5 py-3.5 sm:py-4">
+                <h3 className="font-display text-base font-extrabold">Receipt</h3>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playTap();
+                    setSelectedTx(null);
+                  }}
+                  aria-label="Close"
+                  className="w-9 h-9 rounded-full bg-neutral-100 hover:bg-neutral-200 active:scale-90 text-black flex items-center justify-center transition-all cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            <dl className="divide-y divide-neutral-200 text-sm">
-              <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-neutral-500">From</dt>
-                <dd className="font-mono font-bold text-black">@{selectedTx.senderUsername}</dd>
-              </div>
-              <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-neutral-500">To</dt>
-                <dd className="font-mono font-bold text-black">@{selectedTx.recipientUsername}</dd>
-              </div>
-              {selectedTx.redeemCode && (
-                <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-neutral-500">Code</dt>
-                  <dd className="font-mono font-bold text-black">{selectedTx.redeemCode}</dd>
+            <div className="flex-1 scroll-touch px-5 pt-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-5">
+              <div className="bg-neutral-100 rounded-2xl p-5 text-center space-y-1">
+                <div className="text-xs font-bold uppercase tracking-wider text-neutral-500">
+                  {getTypeLabel(selectedTx, selectedTx.type !== 'convert' && selectedTx.recipientUid === currentUid)}
                 </div>
-              )}
-              {selectedTx.cardLast4 && (
-                <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-neutral-500">Mono</dt>
-                  <dd className="font-mono font-bold text-black">•••• {selectedTx.cardLast4}</dd>
+                <div
+                  className={`inline-flex items-center gap-1.5 font-mono text-3xl font-bold tabular-nums ${
+                    selectedTx.type === 'convert'
+                      ? 'text-black'
+                      : selectedTx.recipientUid === currentUid
+                        ? 'text-emerald-600'
+                        : 'text-rose-600'
+                  }`}
+                >
+                  {selectedTx.type === 'convert' ? '⇄ ' : selectedTx.recipientUid === currentUid ? '+' : '-'}
+                  <HHXSymbol size={22} />
+                  {formatHHX(selectedTx.amountUnits)}
                 </div>
-              )}
-              {selectedTx.note && (
-                <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-neutral-500">Note</dt>
-                  <dd className="text-right font-medium text-black max-w-[210px]">{selectedTx.note}</dd>
+                <div className="font-mono text-xs text-neutral-500 tabular-nums">
+                  {formatFiat(selectedTx.amountUnits, currency)}
                 </div>
-              )}
-              <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-neutral-500">Time</dt>
-                <dd className="font-mono text-xs font-medium text-black">{formatTimestamp(selectedTx.createdAt)}</dd>
               </div>
-              <div className="py-2.5 flex items-center justify-between gap-4">
-                <dt className="text-neutral-500">Tx ID</dt>
-                <dd className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-mono text-xs text-black truncate max-w-[180px]">
-                    {selectedTx.txId}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(selectedTx.txId)}
-                    aria-label="Copy Tx ID"
-                    className="p-1 rounded hover:bg-neutral-100 text-black shrink-0 cursor-pointer"
-                  >
-                    {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
-                </dd>
-              </div>
-            </dl>
+
+              <dl className="divide-y divide-neutral-200 text-sm">
+                <div className="py-2.5 flex justify-between gap-4">
+                  <dt className="text-neutral-500">From</dt>
+                  <dd className="font-mono font-bold text-black">@{selectedTx.senderUsername}</dd>
+                </div>
+                <div className="py-2.5 flex justify-between gap-4">
+                  <dt className="text-neutral-500">To</dt>
+                  <dd className="font-mono font-bold text-black">@{selectedTx.recipientUsername}</dd>
+                </div>
+                {selectedTx.redeemCode && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-neutral-500">Code</dt>
+                    <dd className="font-mono font-bold text-black">{selectedTx.redeemCode}</dd>
+                  </div>
+                )}
+                {selectedTx.cardLast4 && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-neutral-500">Mono</dt>
+                    <dd className="font-mono font-bold text-black">•••• {selectedTx.cardLast4}</dd>
+                  </div>
+                )}
+                {selectedTx.note && (
+                  <div className="py-2.5 flex justify-between gap-4">
+                    <dt className="text-neutral-500">Note</dt>
+                    <dd className="text-right font-medium text-black max-w-[210px]">{selectedTx.note}</dd>
+                  </div>
+                )}
+                <div className="py-2.5 flex justify-between gap-4">
+                  <dt className="text-neutral-500">Time</dt>
+                  <dd className="font-mono text-xs font-medium text-black">{formatTimestamp(selectedTx.createdAt)}</dd>
+                </div>
+                <div className="py-2.5 flex items-center justify-between gap-4">
+                  <dt className="text-neutral-500">Tx ID</dt>
+                  <dd className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-mono text-xs text-black truncate max-w-[180px]">
+                      {selectedTx.txId}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(selectedTx.txId)}
+                      aria-label="Copy Tx ID"
+                      className="w-7 h-7 rounded-full hover:bg-neutral-100 active:scale-90 text-black flex items-center justify-center shrink-0 transition-all cursor-pointer"
+                    >
+                      {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    </button>
+                  </dd>
+                </div>
+              </dl>
+            </div>
           </div>
         </div>
       )}

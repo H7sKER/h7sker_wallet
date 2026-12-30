@@ -706,7 +706,7 @@ function H7SKERApp() {
   };
 
   return (
-    <div className="min-h-screen bg-black text-white flex">
+    <div className="min-h-screen bg-black text-white flex overflow-x-clip">
       {activeBanner && (
         <ReceiveBanner
           notification={activeBanner}
@@ -740,10 +740,10 @@ function H7SKERApp() {
                     playTap();
                     setView(item.id);
                   }}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-2xl text-sm font-bold transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-white text-black'
-                      : 'text-neutral-400 hover:text-white hover:bg-white/5'
+                      ? 'bg-white text-black shadow-sm'
+                      : 'text-neutral-400 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
@@ -812,7 +812,7 @@ function H7SKERApp() {
                   setAppLocked(true);
                 }}
                 aria-label={t.lockWallet}
-                className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-neutral-900 hover:bg-neutral-800 active:scale-90 border border-white/10 text-neutral-300 hover:text-white transition-all cursor-pointer"
               >
                 <Lock className="w-4 h-4" />
               </button>
@@ -824,7 +824,7 @@ function H7SKERApp() {
                 setSettingsModalOpen(true);
               }}
               aria-label={t.settings}
-              className="inline-flex items-center justify-center min-w-[40px] min-h-[40px] rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-neutral-300 hover:text-white transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-neutral-900 hover:bg-neutral-800 active:scale-90 border border-white/10 text-neutral-300 hover:text-white transition-all cursor-pointer"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -835,11 +835,11 @@ function H7SKERApp() {
                 setDrawerOpen(true);
               }}
               aria-label={`${t.alerts} (${unreadCount})`}
-              className="relative inline-flex items-center justify-center min-w-[40px] min-h-[40px] px-3 rounded-xl bg-neutral-950 hover:bg-neutral-900 border border-white/10 text-white transition-colors cursor-pointer"
+              className="relative inline-flex items-center justify-center h-10 min-w-[40px] px-3 rounded-full bg-neutral-900 hover:bg-neutral-800 active:scale-90 border border-white/10 text-white transition-all cursor-pointer"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="ml-1.5 font-mono text-xs font-bold text-white">
+                <span className="ml-1.5 font-mono text-xs font-bold text-emerald-400">
                   {unreadCount}
                 </span>
               )}
@@ -1025,7 +1025,6 @@ function H7SKERApp() {
         requirePinOnOpen={requirePinOnOpen}
         biometricEnabled={biometricEnabled}
         privacyDefault={privacyDefault}
-        transactions={transactions}
         onClose={() => setSettingsModalOpen(false)}
         onChangeCurrency={(next) => {
           setCurrency(next);

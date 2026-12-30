@@ -93,15 +93,22 @@ export function ConvertModal({
       role="dialog"
       aria-modal="true"
       aria-label="Convert HHX to Legal Wallet"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad"
+      onClick={resetAndClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-4 safe-top-pad animate-fade-in"
     >
-      <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl overflow-hidden animate-sheet-up pb-[env(safe-area-inset-bottom)] max-h-[92vh] overflow-y-auto">
-        <div className="px-6 pt-5 pb-4 border-b border-neutral-200 flex items-center justify-between">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-white text-black rounded-t-[28px] sm:rounded-[28px] shadow-2xl flex flex-col max-h-[88dvh] overflow-hidden animate-sheet-up"
+      >
+        <div className="sm:hidden pt-2.5 flex justify-center shrink-0">
+          <div className="w-10 h-1 rounded-full bg-neutral-300" />
+        </div>
+        <div className="shrink-0 px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-black text-white flex items-center justify-center">
               <ArrowLeftRight className="w-4 h-4" />
             </div>
-            <span className="font-display font-bold text-base">Convert</span>
+            <span className="font-display font-extrabold text-base">Convert</span>
           </div>
           <button
             type="button"
@@ -110,12 +117,13 @@ export function ConvertModal({
               resetAndClose();
             }}
             aria-label="Close"
-            className="p-2 -mr-2 rounded-lg text-neutral-500 hover:text-black hover:bg-neutral-100 cursor-pointer"
+            className="w-9 h-9 rounded-full bg-neutral-100 hover:bg-neutral-200 active:scale-90 text-black flex items-center justify-center shrink-0 transition-all cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
+        <div className="flex-1 scroll-touch pb-[env(safe-area-inset-bottom)]">
         {doneData ? (
           <div className="p-6 text-center space-y-5">
             <div className="w-16 h-16 rounded-full bg-black text-white flex items-center justify-center mx-auto animate-pop-in">
@@ -229,6 +237,7 @@ export function ConvertModal({
             </button>
           </form>
         )}
+        </div>
       </div>
     </div>
   );

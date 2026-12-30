@@ -479,6 +479,11 @@ public class MainActivity extends BridgeActivity {
         WebView webView = getBridge().getWebView();
         if (webView != null) {
             webView.setBackgroundColor(Color.BLACK);
+            webView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            webView.setVerticalScrollBarEnabled(false);
+            webView.setHorizontalScrollBarEnabled(false);
+            webView.setNestedScrollingEnabled(true);
+            webView.setScrollContainer(true);
             webView.addJavascriptInterface(new H7SKERBiometricBridge(), "H7SKERBiometric");
             biometricBridgeAttached = true;
         }
