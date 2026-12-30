@@ -13,7 +13,20 @@
           "package_name": "com.h7sker.wallet"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "182853064652-bqin93ssud204rq6ejon363gjlp02dsp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.h7sker.wallet",
+            "certificate_hash": "6b3fd4abc5ee4099f921511d03ea90409be84016"
+          }
+        },
+        {
+          "client_id": "182853064652-op46srg1mnegarr3hhm8g3ff6c0hc513.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCKeeKIkLp6PNxHA2yyP3wdWiiT8aH52hs"
@@ -21,7 +34,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "182853064652-op46srg1mnegarr3hhm8g3ff6c0hc513.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
