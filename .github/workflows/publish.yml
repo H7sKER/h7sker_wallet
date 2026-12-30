@@ -55,14 +55,15 @@ jobs:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           set -euo pipefail
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+          if [ -s android/app/google-services.json ]; then
+            echo "Using Firebase config checked into android/app/google-services.json."
+          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
-          fi
-          if [ ! -s android/app/google-services.json ]; then
+          else
             echo "::error::Add android/app/google-services.json or set the GOOGLE_SERVICES_JSON_BASE64 repository secret before building."
             exit 1
           fi
-          node -e "const c=require('./android/app/google-services.json'); const ok=(c.client||[]).some(x=>x.client_info?.android_client_info?.package_name==='com.h7sker.wallet'); if(!ok) throw new Error('google-services.json is not registered for com.h7sker.wallet');"
+          node -e "const c=require('./android/app/google-services.json'); const clients=(c.client||[]).filter(x=>x.client_info?.android_client_info?.package_name==='com.h7sker.wallet'); if(!clients.length) throw new Error('google-services.json is not registered for com.h7sker.wallet'); if(!clients.some(x=>x.oauth_client?.some(o=>o.client_type===1 && o.android_info?.certificate_hash))) throw new Error('Firebase config has no Android OAuth client with a signing certificate SHA-1'); if(!clients.some(x=>x.oauth_client?.some(o=>o.client_type===3))) throw new Error('Firebase config has no Web OAuth client; enable Google sign-in and download the updated google-services.json');"
 
       - name: Install dependencies
         run: npm install --legacy-peer-deps
@@ -115,12 +116,26 @@ jobs:
 
       - name: Stage & Verify Signed APK
         run: |
+          set -euo pipefail
           mkdir -p release-output
           cp android/app/build/outputs/apk/release/app-release.apk release-output/H7SKER-signed-release.apk
           cp android/app/build/outputs/apk/debug/app-debug.apk release-output/H7SKER-debug.apk
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           APKSIGNER="$(ls -1 "$SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"
           "$APKSIGNER" verify --verbose release-output/H7SKER-signed-release.apk
+          APK_SHA1="$("$APKSIGNER" verify --print-certs release-output/H7SKER-signed-release.apk | sed -n 's/.*SHA-1 digest: //p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          if [ -z "$APK_SHA1" ]; then
+            echo "::error::Could not read the signed APK's SHA-1 certificate fingerprint."
+            exit 1
+          fi
+          FIREBASE_SHA1S="$(node -e "const c=require('./android/app/google-services.json'); for (const x of c.client||[]) if (x.client_info?.android_client_info?.package_name==='com.h7sker.wallet') for (const o of x.oauth_client||[]) if (o.client_type===1 && o.android_info?.certificate_hash) console.log(o.android_info.certificate_hash.replace(/:/g,'').toLowerCase())")"
+          if ! printf '%s\n' "$FIREBASE_SHA1S" | grep -Fxiq "$APK_SHA1"; then
+            echo "::error::Google OAuth SHA-1 does not match the APK signing certificate. Add this actual APK SHA-1 in Firebase Android app fingerprints, download a fresh google-services.json, and update the checked-in file."
+            echo "APK signer SHA-1: $APK_SHA1"
+            echo "Firebase JSON Android SHA-1 values: $FIREBASE_SHA1S"
+            exit 1
+          fi
+          echo "APK signer SHA-1 matches Firebase Android OAuth config: $APK_SHA1"
           echo "=== APK lib/ & asset entries ==="
           unzip -l release-output/H7SKER-signed-release.apk | grep -E "lib/|classes|AndroidManifest|assets/public/index" || true
           ls -lh release-output/
