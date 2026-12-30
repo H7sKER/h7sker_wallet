@@ -4,7 +4,9 @@ export type TransactionType =
   | 'transfer'
   | 'redeem'
   | 'mono_charge'
+  | 'mono_pay'
   | 'convert'
+  | 'legal_transfer'
   | 'admin_credit'
   | 'admin_debit';
 

@@ -4,39 +4,68 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Coins,
   Copy,
+  CreditCard,
+  Landmark,
   Lock,
+  QrCode,
   Search,
   Send,
   UserCheck,
   X,
 } from 'lucide-react';
-import type { PublicProfileDoc, TransactionDoc, WalletDoc } from '../types/wallet';
+import type {
+  LegalWalletDoc,
+  PrivateMonoCardDoc,
+  PublicProfileDoc,
+  TransactionDoc,
+  WalletDoc,
+} from '../types/wallet';
 import { parseReadableError } from '../lib/firebase';
-import { searchUsersByUsername, sendHHXTransfer } from '../services/walletService';
 import {
+  lookupUserByExactUsername,
+  payWithOwnMonoCard,
+  searchUsersByUsername,
+  sendHHXTransfer,
+  sendLegalWalletTransfer,
+} from '../services/walletService';
+import {
+  computeLegalTransferPair,
   computePercentAmountString,
   extractRecentContacts,
+  formatExpiryInput,
   formatFiat,
   formatHHX,
+  formatLegalAmount,
   hashSecurityPin,
+  LEGAL_CURRENCIES,
+  maskCardNumber,
+  parseAmountToUnits,
   validateTransferInput,
   type DisplayCurrency,
+  type ParsedQRPayment,
 } from '../utils/walletLogic';
-import { playErrorSound, playSendSound, playTap } from '../utils/sound';
+import { playErrorSound, playSendSound, playSwitchSound, playTap } from '../utils/sound';
 import { HHXCoinBadge, HHXSymbol } from './HHXLogo';
+import { QRScanModal } from './QRScanModal';
 
 interface SendViewProps {
   currentUid: string;
   currentUsername: string;
   wallet: WalletDoc;
+  legalWallet: LegalWalletDoc | null;
+  ownCard: PrivateMonoCardDoc | null;
   transactions: TransactionDoc[];
   currency: DisplayCurrency;
   pinHash: string | null;
   preselectedRecipient?: PublicProfileDoc | null;
   onClearPreselected?: () => void;
+  onOpenSettingsModal?: () => void;
   onSuccess: () => void;
 }
+
+type PaymentSource = 'coin' | 'legal' | 'mono';
 
 const CATEGORIES = ['Transfer', 'Bill', 'Gift', 'Shop', 'Work'] as const;
 
@@ -44,13 +73,19 @@ export function SendView({
   currentUid,
   currentUsername,
   wallet,
+  legalWallet,
+  ownCard,
   transactions,
   currency,
   pinHash,
   preselectedRecipient = null,
   onClearPreselected,
+  onOpenSettingsModal,
   onSuccess,
 }: SendViewProps) {
+  const [source, setSource] = useState<PaymentSource>('coin');
+  const [scanOpen, setScanOpen] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [results, setResults] = useState<PublicProfileDoc[]>([]);
   const [searching, setSearching] = useState(false);
@@ -61,18 +96,26 @@ export function SendView({
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('Transfer');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [qrNotice, setQrNotice] = useState<string | null>(null);
 
+  // Confirm modal state
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pendingUnits, setPendingUnits] = useState(0);
+  const [pendingLegalMinor, setPendingLegalMinor] = useState(0);
   const [pinEntry, setPinEntry] = useState('');
+  const [monoExpiryConfirm, setMonoExpiryConfirm] = useState('');
+  const [monoCvvConfirm, setMonoCvvConfirm] = useState('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
   const [receipt, setReceipt] = useState<{
     txId: string;
     amountUnits: number;
+    legalDebitedMinor?: number;
+    legalCurrency?: DisplayCurrency;
+    cardLast4?: string;
     recipientUsername: string;
-    note: string;
+    source: PaymentSource;
   } | null>(null);
   const [copiedTx, setCopiedTx] = useState(false);
 
@@ -107,11 +150,137 @@ export function SendView({
     };
   }, [searchQuery, currentUid]);
 
+  const desiredLegalMinor = useMemo(() => {
+    const parsed = parseAmountToUnits(amountRaw);
+    return parsed ?? 0;
+  }, [amountRaw]);
+
+  const legalPairPreview = useMemo(() => {
+    if (!legalWallet || desiredLegalMinor <= 0) return null;
+    return computeLegalTransferPair(desiredLegalMinor, legalWallet.balanceMinor, legalWallet.currency);
+  }, [legalWallet, desiredLegalMinor]);
+
+  const handleQRDecoded = async (payload: ParsedQRPayment) => {
+    setError(null);
+    setQrNotice(null);
+    try {
+      const profile = await lookupUserByExactUsername(payload.username);
+      if (!profile) {
+        playErrorSound();
+        setError(`User @${payload.username} not found.`);
+        return;
+      }
+      if (profile.uid === currentUid) {
+        playErrorSound();
+        setError('That QR code belongs to your own wallet.');
+        return;
+      }
+      setSelectedRecipient(profile);
+      if (payload.amount) setAmountRaw(payload.amount);
+      if (payload.note) setNote(payload.note);
+      if (payload.wallet === 'legal' && legalWallet) {
+        setSource('legal');
+      }
+      setQrNotice(`Scanned @${profile.username}${payload.amount ? ` · ${payload.amount}` : ''}`);
+    } catch (err) {
+      playErrorSound();
+      setError(parseReadableError(err, 'Failed to load recipient from QR code.'));
+    }
+  };
+
+  const handleSourceSwitch = (next: PaymentSource) => {
+    if (next !== source) {
+      playSwitchSound();
+      setSource(next);
+      setAmountRaw('');
+      setError(null);
+    }
+  };
+
   const handleReview = (e: FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setPinEntry('');
+    setPinError(null);
+    setMonoExpiryConfirm('');
+    setMonoCvvConfirm('');
+
+    if (!selectedRecipient) {
+      playErrorSound();
+      setError('Select a recipient or scan a QR code.');
+      return;
+    }
+    if (selectedRecipient.uid === currentUid) {
+      playErrorSound();
+      setError('You cannot pay your own wallet.');
+      return;
+    }
+
+    if (source === 'legal') {
+      if (!legalWallet) {
+        playErrorSound();
+        setError('Create a Legal Wallet in Settings first.');
+        return;
+      }
+      if (desiredLegalMinor <= 0) {
+        playErrorSound();
+        setError(`Enter a valid ${legalWallet.currency} amount.`);
+        return;
+      }
+      const pair = computeLegalTransferPair(
+        desiredLegalMinor,
+        legalWallet.balanceMinor,
+        legalWallet.currency
+      );
+      if (!pair) {
+        playErrorSound();
+        setError(`Insufficient ${legalWallet.currency} balance.`);
+        return;
+      }
+      playTap();
+      setPendingLegalMinor(pair.exactLegalMinor);
+      setPendingUnits(pair.hhxUnits);
+      setConfirmOpen(true);
+      return;
+    }
+
+    if (source === 'mono') {
+      if (!ownCard) {
+        playErrorSound();
+        setError('No Mono card found for this account.');
+        return;
+      }
+      if (ownCard.frozen) {
+        playErrorSound();
+        setError('Your Mono card is frozen. Unfreeze it in Mono tab first.');
+        return;
+      }
+      const check = validateTransferInput({
+        senderUid: currentUid,
+        recipientUid: selectedRecipient.uid,
+        balanceUnits: wallet.balanceUnits,
+        amountRaw,
+      });
+      if (!check.ok) {
+        playErrorSound();
+        setError(check.error);
+        return;
+      }
+      if (check.amountUnits > ownCard.dailyLimitUnits) {
+        playErrorSound();
+        setError(`Exceeds card limit of Ħ ${formatHHX(ownCard.dailyLimitUnits)} HHX.`);
+        return;
+      }
+      playTap();
+      setPendingUnits(check.amountUnits);
+      setPendingLegalMinor(0);
+      setConfirmOpen(true);
+      return;
+    }
+
     const check = validateTransferInput({
       senderUid: currentUid,
-      recipientUid: selectedRecipient?.uid ?? null,
+      recipientUid: selectedRecipient.uid,
       balanceUnits: wallet.balanceUnits,
       amountRaw,
     });
@@ -121,15 +290,14 @@ export function SendView({
       return;
     }
     playTap();
-    setError(null);
-    setPinEntry('');
-    setPinError(null);
     setPendingUnits(check.amountUnits);
+    setPendingLegalMinor(0);
     setConfirmOpen(true);
   };
 
   const handleConfirmSend = async () => {
     if (!selectedRecipient) return;
+
     if (pinHash) {
       if (pinEntry.length !== 4) {
         playErrorSound();
@@ -144,34 +312,98 @@ export function SendView({
       }
     }
 
+    if (source === 'mono') {
+      if (!ownCard) {
+        setPinError('Mono card unavailable.');
+        return;
+      }
+      if (!/^\d{2}\/\d{2}$/.test(monoExpiryConfirm.trim())) {
+        playErrorSound();
+        setPinError('Enter your Mono card expiry (MM/YY).');
+        return;
+      }
+      if (!/^\d{3}$/.test(monoCvvConfirm.trim())) {
+        playErrorSound();
+        setPinError('Enter your 3-digit Mono card CVV.');
+        return;
+      }
+    }
+
     setSending(true);
     setPinError(null);
     setError(null);
-    const fullNote = note.trim() ? `[${category}] ${note.trim()}` : category === 'Transfer' ? '' : `[${category}]`;
+    const fullNote = note.trim()
+      ? `[${category}] ${note.trim()}`
+      : category === 'Transfer'
+        ? ''
+        : `[${category}]`;
 
     try {
-      const res = await sendHHXTransfer({
-        senderUid: currentUid,
-        senderUsername: currentUsername,
-        recipientUid: selectedRecipient.uid,
-        recipientUsername: selectedRecipient.username,
-        amountUnits: pendingUnits,
-        note: fullNote,
-      });
-      playSendSound();
-      setConfirmOpen(false);
-      setReceipt({
-        txId: res.txId,
-        amountUnits: pendingUnits,
-        recipientUsername: selectedRecipient.username,
-        note: fullNote,
-      });
+      if (source === 'legal' && legalWallet) {
+        const res = await sendLegalWalletTransfer({
+          senderUid: currentUid,
+          senderUsername: currentUsername,
+          recipientUid: selectedRecipient.uid,
+          recipientUsername: selectedRecipient.username,
+          desiredLegalMinor: pendingLegalMinor,
+          note: fullNote,
+        });
+        playSendSound();
+        setConfirmOpen(false);
+        setReceipt({
+          txId: res.txId,
+          amountUnits: res.hhxCreditedUnits,
+          legalDebitedMinor: res.legalDebitedMinor,
+          legalCurrency: res.currency,
+          recipientUsername: selectedRecipient.username,
+          source: 'legal',
+        });
+      } else if (source === 'mono' && ownCard) {
+        const res = await payWithOwnMonoCard({
+          senderUid: currentUid,
+          senderUsername: currentUsername,
+          recipientUid: selectedRecipient.uid,
+          recipientUsername: selectedRecipient.username,
+          cardNumber: ownCard.cardNumber,
+          expiry: monoExpiryConfirm.trim(),
+          cvv: monoCvvConfirm.trim(),
+          amountUnits: pendingUnits,
+          note: fullNote,
+        });
+        playSendSound();
+        setConfirmOpen(false);
+        setReceipt({
+          txId: res.txId,
+          amountUnits: pendingUnits,
+          cardLast4: res.cardLast4,
+          recipientUsername: selectedRecipient.username,
+          source: 'mono',
+        });
+      } else {
+        const res = await sendHHXTransfer({
+          senderUid: currentUid,
+          senderUsername: currentUsername,
+          recipientUid: selectedRecipient.uid,
+          recipientUsername: selectedRecipient.username,
+          amountUnits: pendingUnits,
+          note: fullNote,
+        });
+        playSendSound();
+        setConfirmOpen(false);
+        setReceipt({
+          txId: res.txId,
+          amountUnits: pendingUnits,
+          recipientUsername: selectedRecipient.username,
+          source: 'coin',
+        });
+      }
       setAmountRaw('');
       setNote('');
+      setQrNotice(null);
       onSuccess();
     } catch (err) {
       playErrorSound();
-      setPinError(parseReadableError(err, 'Transfer failed.'));
+      setPinError(parseReadableError(err, 'Payment failed.'));
     } finally {
       setSending(false);
     }
@@ -189,13 +421,113 @@ export function SendView({
     }
   };
 
+  const legalMeta = legalWallet ? LEGAL_CURRENCIES[legalWallet.currency] : null;
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start animate-fade-up">
       <div className="lg:col-span-7 bg-white text-black rounded-3xl p-6 sm:p-8 space-y-6">
-        <div className="flex items-center justify-between gap-4">
-          <h2 className="font-display text-2xl font-extrabold tracking-tight">Send HHX</h2>
-          <HHXCoinBadge size={38} variant="dark" />
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-2xl font-extrabold tracking-tight">
+            {source === 'legal' ? 'Pay Legal' : source === 'mono' ? 'Mono Pay' : 'Send HHX'}
+          </h2>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playTap();
+                setScanOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-black hover:bg-neutral-800 active:scale-[0.98] text-white text-xs font-bold transition-all cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              Scan QR
+            </button>
+            <HHXCoinBadge size={36} variant="dark" />
+          </div>
         </div>
+
+        {/* Payment Source Selector */}
+        <div className="grid grid-cols-3 gap-1.5 p-1 bg-neutral-100 rounded-2xl">
+          {(
+            [
+              { id: 'coin', label: 'HHX Coin', Icon: Coins },
+              { id: 'legal', label: legalWallet ? legalWallet.currency : 'Legal', Icon: Landmark },
+              { id: 'mono', label: 'Mono Card', Icon: CreditCard },
+            ] as { id: PaymentSource; label: string; Icon: typeof Coins }[]
+          ).map(({ id, label, Icon }) => {
+            const active = source === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => handleSourceSwitch(id)}
+                className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-black text-white shadow-xs'
+                    : 'text-neutral-600 hover:text-black'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {source === 'legal' && !legalWallet && (
+          <div className="rounded-2xl bg-neutral-100 border border-neutral-200 p-4 flex items-center justify-between gap-3">
+            <div className="text-xs text-neutral-700 font-medium">
+              Create your Legal Wallet in Settings to send fiat payments.
+            </div>
+            {onOpenSettingsModal && (
+              <button
+                type="button"
+                onClick={() => {
+                  playTap();
+                  onOpenSettingsModal();
+                }}
+                className="px-3.5 py-2 rounded-xl bg-black text-white text-xs font-bold shrink-0 cursor-pointer"
+              >
+                Open
+              </button>
+            )}
+          </div>
+        )}
+
+        {source === 'mono' && ownCard && (
+          <div className="rounded-2xl bg-neutral-950 text-white p-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                H7SKER Mono Virtual Card
+              </div>
+              <div className="font-mono text-sm font-bold tracking-wider mt-0.5 tabular-nums">
+                {maskCardNumber(ownCard.cardNumber)}
+              </div>
+            </div>
+            <span
+              className={`font-mono text-[10px] font-bold uppercase px-2.5 py-1 rounded-lg shrink-0 ${
+                ownCard.frozen
+                  ? 'bg-rose-500/20 text-rose-300'
+                  : 'bg-emerald-500/20 text-emerald-300'
+              }`}
+            >
+              {ownCard.frozen ? 'Frozen' : `Limit Ħ ${formatHHX(ownCard.dailyLimitUnits)}`}
+            </span>
+          </div>
+        )}
+
+        {qrNotice && (
+          <div className="rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 px-3.5 py-2 text-xs font-semibold flex items-center justify-between gap-2">
+            <span>{qrNotice}</span>
+            <button
+              type="button"
+              onClick={() => setQrNotice(null)}
+              className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {recentContacts.length > 0 && !selectedRecipient && (
           <div className="flex items-center gap-3 overflow-x-auto pb-1">
@@ -314,14 +646,22 @@ export function SendView({
           <div className="space-y-3">
             <div className="flex items-center justify-between text-xs">
               <label htmlFor="send-amount" className="font-bold text-neutral-600">
-                Amount
+                Amount ({source === 'legal' && legalWallet ? legalWallet.currency : 'HHX'})
               </label>
               <span className="font-mono font-bold text-black tabular-nums">
-                Ħ {formatHHX(wallet.balanceUnits)}
+                {source === 'legal' && legalWallet
+                  ? formatLegalAmount(legalWallet.balanceMinor, legalWallet.currency)
+                  : `Ħ ${formatHHX(wallet.balanceUnits)}`}
               </span>
             </div>
             <div className="bg-neutral-100 focus-within:bg-white border-2 border-transparent focus-within:border-black rounded-2xl px-4 py-4 flex items-center justify-between gap-3 transition-colors">
-              <HHXSymbol size={24} className="text-black shrink-0" />
+              {source === 'legal' && legalMeta ? (
+                <span className="font-display text-2xl font-bold text-black shrink-0">
+                  {legalMeta.symbol}
+                </span>
+              ) : (
+                <HHXSymbol size={24} className="text-black shrink-0" />
+              )}
               <input
                 id="send-amount"
                 type="text"
@@ -334,8 +674,19 @@ export function SendView({
                 placeholder="0.00"
                 className="w-full bg-transparent text-black placeholder:text-neutral-300 outline-none font-mono text-3xl font-bold tabular-nums"
               />
-              <span className="font-mono text-sm font-bold text-neutral-400 shrink-0">HHX</span>
+              <span className="font-mono text-sm font-bold text-neutral-400 shrink-0">
+                {source === 'legal' && legalWallet ? legalWallet.currency : 'HHX'}
+              </span>
             </div>
+
+            {source === 'legal' && legalWallet && legalPairPreview && (
+              <div className="text-xs font-mono text-neutral-600 bg-neutral-100 rounded-xl px-3.5 py-2 flex items-center justify-between">
+                <span>Recipient gets</span>
+                <span className="font-bold text-black tabular-nums">
+                  Ħ {formatHHX(legalPairPreview.hhxUnits)} HHX
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-4 gap-2">
               {[25, 50, 75, 100].map((pct) => (
@@ -344,7 +695,9 @@ export function SendView({
                   type="button"
                   onClick={() => {
                     playTap();
-                    setAmountRaw(computePercentAmountString(wallet.balanceUnits, pct));
+                    const baseUnits =
+                      source === 'legal' ? (legalWallet?.balanceMinor ?? 0) : wallet.balanceUnits;
+                    setAmountRaw(computePercentAmountString(baseUnits, pct));
                     setError(null);
                   }}
                   className="py-2 rounded-xl text-xs font-bold bg-neutral-100 hover:bg-black hover:text-white text-black transition-colors cursor-pointer"
@@ -394,9 +747,10 @@ export function SendView({
 
           <button
             type="submit"
-            className="w-full inline-flex items-center justify-center gap-2 py-4 px-5 rounded-2xl bg-black hover:bg-neutral-800 text-white font-bold text-sm transition-colors cursor-pointer"
+            disabled={source === 'legal' && !legalWallet}
+            className="w-full inline-flex items-center justify-center gap-2 py-4 px-5 rounded-2xl bg-black hover:bg-neutral-800 active:scale-[0.99] disabled:opacity-40 text-white font-bold text-sm transition-all cursor-pointer"
           >
-            Review
+            Review Payment
             <ArrowRight className="w-4 h-4" />
           </button>
         </form>
@@ -404,17 +758,25 @@ export function SendView({
 
       <div className="lg:col-span-5 bg-neutral-950 border border-white/10 rounded-3xl p-6 space-y-4">
         <div className="flex items-center justify-between text-sm">
-          <span className="text-neutral-500">Available</span>
+          <span className="text-neutral-500">HHX Balance</span>
           <span className="font-mono font-bold text-white tabular-nums">
             Ħ {formatHHX(wallet.balanceUnits)}
           </span>
         </div>
         <div className="flex items-center justify-between text-sm">
-          <span className="text-neutral-500">{currency}</span>
+          <span className="text-neutral-500">{currency} Value</span>
           <span className="font-mono font-semibold text-neutral-300 tabular-nums">
             {formatFiat(wallet.balanceUnits, currency)}
           </span>
         </div>
+        {legalWallet && (
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-neutral-500">Legal ({legalWallet.currency})</span>
+            <span className="font-mono font-bold text-white tabular-nums">
+              {formatLegalAmount(legalWallet.balanceMinor, legalWallet.currency)}
+            </span>
+          </div>
+        )}
         <div className="flex items-center justify-between text-sm pt-3 border-t border-white/10">
           <span className="text-neutral-500">Send PIN</span>
           <span className={`font-mono text-xs font-bold ${pinHash ? 'text-emerald-400' : 'text-neutral-500'}`}>
@@ -427,14 +789,20 @@ export function SendView({
         </div>
       </div>
 
+      <QRScanModal
+        open={scanOpen}
+        onClose={() => setScanOpen(false)}
+        onDecoded={handleQRDecoded}
+      />
+
       {confirmOpen && selectedRecipient && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Confirm transfer"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-xs p-0 sm:p-4"
+          aria-label="Confirm payment"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad"
         >
-          <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 space-y-5 animate-sheet-up">
+          <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-5 animate-sheet-up max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <button
                 type="button"
@@ -447,7 +815,9 @@ export function SendView({
                 <ArrowLeft className="w-4 h-4" />
                 Back
               </button>
-              <span className="font-display font-bold text-sm">Authorize</span>
+              <span className="font-display font-bold text-sm">
+                {source === 'legal' ? 'Authorize Legal' : source === 'mono' ? 'Authorize Mono' : 'Authorize'}
+              </span>
               <button
                 type="button"
                 onClick={() => {
@@ -465,27 +835,93 @@ export function SendView({
               <div className="font-mono text-xs font-bold text-neutral-500">
                 @{selectedRecipient.username}
               </div>
-              <div className="inline-flex items-center gap-1.5 font-mono text-3xl font-bold text-black tabular-nums">
-                <HHXSymbol size={24} />
-                {formatHHX(pendingUnits)}
-              </div>
-              <div className="font-mono text-xs text-neutral-500 tabular-nums">
-                {formatFiat(pendingUnits, currency)}
-              </div>
+              {source === 'legal' && legalWallet ? (
+                <>
+                  <div className="font-mono text-3xl font-bold text-black tabular-nums">
+                    {formatLegalAmount(pendingLegalMinor, legalWallet.currency)}
+                  </div>
+                  <div className="font-mono text-xs text-emerald-700 font-bold tabular-nums">
+                    Recipient gets Ħ {formatHHX(pendingUnits)} HHX
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="inline-flex items-center gap-1.5 font-mono text-3xl font-bold text-black tabular-nums">
+                    <HHXSymbol size={24} />
+                    {formatHHX(pendingUnits)}
+                  </div>
+                  <div className="font-mono text-xs text-neutral-500 tabular-nums">
+                    {formatFiat(pendingUnits, currency)}
+                  </div>
+                </>
+              )}
             </div>
 
             <dl className="divide-y divide-neutral-200 text-sm">
               <div className="py-2.5 flex justify-between">
+                <dt className="text-neutral-500">Method</dt>
+                <dd className="font-mono font-bold text-black">
+                  {source === 'legal' && legalWallet
+                    ? `Legal (${legalWallet.currency})`
+                    : source === 'mono' && ownCard
+                      ? `Mono ••${ownCard.cardNumber.slice(-4)}`
+                      : 'HHX Coin'}
+                </dd>
+              </div>
+              <div className="py-2.5 flex justify-between">
                 <dt className="text-neutral-500">Fee</dt>
-                <dd className="font-mono font-bold text-emerald-600">Ħ 0.00</dd>
+                <dd className="font-mono font-bold text-emerald-600">0.00</dd>
               </div>
               <div className="py-2.5 flex justify-between">
                 <dt className="text-neutral-500">Remaining</dt>
                 <dd className="font-mono font-bold text-black tabular-nums">
-                  Ħ {formatHHX(wallet.balanceUnits - pendingUnits)}
+                  {source === 'legal' && legalWallet
+                    ? formatLegalAmount(legalWallet.balanceMinor - pendingLegalMinor, legalWallet.currency)
+                    : `Ħ ${formatHHX(wallet.balanceUnits - pendingUnits)}`}
                 </dd>
               </div>
             </dl>
+
+            {source === 'mono' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="mono-pay-expiry" className="block text-xs font-bold text-black mb-1.5">
+                    Card Expiry
+                  </label>
+                  <input
+                    id="mono-pay-expiry"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={5}
+                    value={monoExpiryConfirm}
+                    onChange={(e) => {
+                      setMonoExpiryConfirm(formatExpiryInput(e.target.value));
+                      setPinError(null);
+                    }}
+                    placeholder="MM/YY"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-100 text-black font-mono text-sm font-bold outline-none border-2 border-transparent focus:border-black"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="mono-pay-cvv" className="block text-xs font-bold text-black mb-1.5">
+                    Card CVV
+                  </label>
+                  <input
+                    id="mono-pay-cvv"
+                    type="password"
+                    inputMode="numeric"
+                    maxLength={3}
+                    value={monoCvvConfirm}
+                    onChange={(e) => {
+                      setMonoCvvConfirm(e.target.value.replace(/\D/g, '').slice(0, 3));
+                      setPinError(null);
+                    }}
+                    placeholder="•••"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-neutral-100 text-black font-mono text-sm font-bold outline-none border-2 border-transparent focus:border-black"
+                  />
+                </div>
+              </div>
+            )}
 
             {pinHash && (
               <div className="space-y-2">
@@ -523,7 +959,11 @@ export function SendView({
               className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-50 text-white font-bold text-sm cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              {sending ? 'Sending...' : `Send Ħ ${formatHHX(pendingUnits)}`}
+              {sending
+                ? 'Processing...'
+                : source === 'legal' && legalWallet
+                  ? `Pay ${formatLegalAmount(pendingLegalMinor, legalWallet.currency)}`
+                  : `Pay Ħ ${formatHHX(pendingUnits)}`}
             </button>
           </div>
         </div>
@@ -534,23 +974,39 @@ export function SendView({
           role="dialog"
           aria-modal="true"
           aria-label="Receipt"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad"
         >
-          <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 text-center space-y-5 animate-sheet-up">
+          <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-center space-y-5 animate-sheet-up">
             <div className="w-16 h-16 rounded-full bg-black text-white flex items-center justify-center mx-auto animate-pop-in">
               <CheckCircle2 className="w-9 h-9" />
             </div>
             <div>
-              <h3 className="font-display text-2xl font-extrabold tracking-tight">Sent</h3>
-              <p className="font-mono text-xs text-neutral-500 mt-1">@{receipt.recipientUsername}</p>
+              <h3 className="font-display text-2xl font-extrabold tracking-tight">Payment Sent</h3>
+              <p className="font-mono text-xs text-neutral-500 mt-1">
+                @{receipt.recipientUsername}
+                {receipt.cardLast4 ? ` · Mono ••${receipt.cardLast4}` : receipt.source === 'legal' ? ' · Legal Wallet' : ''}
+              </p>
             </div>
             <div className="bg-neutral-100 rounded-2xl p-4 space-y-1.5">
-              <div className="font-mono text-2xl font-bold text-black tabular-nums">
-                -Ħ {formatHHX(receipt.amountUnits)}
-              </div>
-              <div className="font-mono text-xs text-neutral-500 tabular-nums">
-                {formatFiat(receipt.amountUnits, currency)}
-              </div>
+              {receipt.source === 'legal' && receipt.legalDebitedMinor && receipt.legalCurrency ? (
+                <>
+                  <div className="font-mono text-2xl font-bold text-black tabular-nums">
+                    -{formatLegalAmount(receipt.legalDebitedMinor, receipt.legalCurrency)}
+                  </div>
+                  <div className="font-mono text-xs text-emerald-700 font-bold tabular-nums">
+                    Credited +Ħ {formatHHX(receipt.amountUnits)} HHX
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="font-mono text-2xl font-bold text-black tabular-nums">
+                    -Ħ {formatHHX(receipt.amountUnits)}
+                  </div>
+                  <div className="font-mono text-xs text-neutral-500 tabular-nums">
+                    {formatFiat(receipt.amountUnits, currency)}
+                  </div>
+                </>
+              )}
               <div className="flex items-center justify-center gap-1.5 text-xs text-neutral-500 pt-1">
                 <span className="font-mono truncate max-w-[210px]">{receipt.txId}</span>
                 <button

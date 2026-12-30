@@ -125,7 +125,7 @@ export function parseReadableError(error: unknown, fallback = 'Something went wr
       : '';
 
   if (code === 'auth/operation-not-allowed') {
-    return 'Google sign-in is disabled. Enable Google in Firebase Authentication sign-in providers.';
+    return 'Sign-in provider is disabled. Enable Google in Firebase Authentication (and Email/Password if using password login).';
   }
   if (code === 'auth/unauthorized-domain') {
     return 'This sign-in domain is not authorized in Firebase Authentication.';
@@ -140,10 +140,25 @@ export function parseReadableError(error: unknown, fallback = 'Something went wr
     return 'Network error while connecting to Firebase Auth. Check your internet connection.';
   }
   if (code === 'auth/invalid-credential' || code === 'auth/invalid-app-credential') {
-    return 'Google sign-in was rejected. Check that google-services.json matches this Firebase project and the APK signing SHA-1/SHA-256 fingerprint.';
+    return 'Invalid credentials or rejected sign-in. Check your email/password, or for Google verify google-services.json and APK SHA-1/SHA-256 fingerprint.';
   }
   if (code === 'auth/invalid-api-key') {
     return 'The Firebase API key is invalid. Check the app Firebase configuration.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'This email is already registered. Switch to Login to sign in.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Enter a valid email address.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password must be at least 6 characters.';
+  }
+  if (code === 'auth/user-not-found' || code === 'auth/wrong-password') {
+    return 'Incorrect email or password. Please try again.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Too many attempts. Please wait a minute and try again.';
   }
   if (code === 'failed-precondition' || raw.toLowerCase().includes('requires an index')) {
     return 'Database index is missing for this query. Please reload the updated app version.';

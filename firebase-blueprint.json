@@ -115,7 +115,7 @@
       "type": "object",
       "properties": {
         "txId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["transfer", "redeem", "mono_charge", "convert", "admin_credit", "admin_debit"] },
+        "type": { "type": "string", "enum": ["transfer", "redeem", "mono_charge", "mono_pay", "convert", "legal_transfer", "admin_credit", "admin_debit"] },
         "senderUid": { "type": "string", "maxLength": 128 },
         "senderUsername": { "type": "string", "maxLength": 32 },
         "recipientUid": { "type": "string", "maxLength": 128 },

@@ -188,7 +188,7 @@ service cloud.firestore {
       return data.keys().hasAll(['txId', 'type', 'senderUid', 'senderUsername', 'recipientUid', 'recipientUsername', 'amountUnits', 'note', 'redeemCode', 'cardLast4', 'createdAt'])
         && data.keys().hasOnly(['txId', 'type', 'senderUid', 'senderUsername', 'recipientUid', 'recipientUsername', 'amountUnits', 'note', 'redeemCode', 'cardLast4', 'createdAt'])
         && isValidId(data.txId)
-        && data.type in ['transfer', 'redeem', 'mono_charge', 'convert', 'admin_credit', 'admin_debit']
+        && data.type in ['transfer', 'redeem', 'mono_charge', 'mono_pay', 'convert', 'legal_transfer', 'admin_credit', 'admin_debit']
         && data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128
         && data.senderUsername is string && data.senderUsername.size() >= 1 && data.senderUsername.size() <= 32
         && data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128
@@ -363,22 +363,22 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalSentUnits', 'totalReceivedUnits', 'lastTxId', 'updatedAt'])
             && existsAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId))) ||
 
-          // Action 2: Owner debit during peer-to-peer transfer
+          // Action 2: Owner debit during peer-to-peer or Mono Card push payment
           (isOwner(uid)
             && incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalSentUnits', 'lastTxId', 'updatedAt'])
             && incoming().balanceUnits < existing().balanceUnits
             && incoming().totalSentUnits == existing().totalSentUnits + (existing().balanceUnits - incoming().balanceUnits)
-            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'transfer'
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type in ['transfer', 'mono_pay']
             && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.senderUid == uid
             && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits == (existing().balanceUnits - incoming().balanceUnits)) ||
 
-          // Action 3: Credit from incoming transfer, redeem code, or Mono card charge
+          // Action 3: Credit from incoming transfer, redeem code, legal wallet send, or Mono card payment/charge
           (incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalReceivedUnits', 'lastTxId', 'updatedAt'])
             && incoming().balanceUnits > existing().balanceUnits
             && incoming().totalReceivedUnits == existing().totalReceivedUnits + (incoming().balanceUnits - existing().balanceUnits)
             && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.recipientUid == uid
             && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits == (incoming().balanceUnits - existing().balanceUnits)
-            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type in ['transfer', 'redeem', 'mono_charge']) ||
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type in ['transfer', 'redeem', 'mono_charge', 'mono_pay', 'legal_transfer']) ||
 
           // Action 4: Card-owner debit during authorized Mono card charge
           (incoming().diff(existing()).affectedKeys().hasOnly(['balanceUnits', 'totalSentUnits', 'lastTxId', 'updatedAt'])
@@ -439,6 +439,19 @@ service cloud.firestore {
               incoming().currency,
               incoming().balanceMinor - existing().balanceMinor
             )) ||
+          // Owner sends from Legal Wallet -> Recipient HHX Wallet at exact conversion rate
+          (isOwner(uid)
+            && incoming().currency == existing().currency
+            && incoming().diff(existing()).affectedKeys().hasOnly(['balanceMinor', 'lastTxId', 'updatedAt'])
+            && incoming().balanceMinor < existing().balanceMinor
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.type == 'legal_transfer'
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.senderUid == uid
+            && getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.recipientUid != uid
+            && isExactConversionDelta(
+              getAfter(/databases/$(database)/documents/transactions/$(incoming().lastTxId)).data.amountUnits,
+              incoming().currency,
+              existing().balanceMinor - incoming().balanceMinor
+            )) ||
           // Owner may change currency strictly while balance is 0
           (isOwner(uid)
             && existing().balanceMinor == 0
@@ -485,7 +498,6 @@ service cloud.firestore {
         && incoming().chargerUid == request.auth.uid
         && incoming().createdAt == request.time
         && get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.frozen == false
-        && get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.uid != request.auth.uid
         && get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.authHash == incoming().authHash
         && incoming().amountUnits <= get(/databases/$(database)/documents/mono_cards/$(incoming().cardNumber)).data.dailyLimitUnits;
       allow update, delete: if false;
@@ -533,7 +545,7 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/redeem_codes/$(incoming().redeemCode)).data.redeemedByUid == request.auth.uid
             && getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits + incoming().amountUnits) ||
 
-          // Mono virtual card charge (verified atomically against write-only mono_authorizations)
+          // Mono virtual card charge (pull from another user's card)
           (incoming().type == 'mono_charge'
             && incoming().recipientUid == request.auth.uid
             && incoming().senderUid != request.auth.uid
@@ -541,6 +553,19 @@ service cloud.firestore {
             && getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.chargerUid == request.auth.uid
             && getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.amountUnits == incoming().amountUnits
             && get(/databases/$(database)/documents/mono_cards/$(getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.cardNumber)).data.uid == incoming().senderUid
+            && get(/databases/$(database)/documents/mono_cards/$(getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.cardNumber)).data.uid != request.auth.uid
+            && get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits >= incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits - incoming().amountUnits
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits + incoming().amountUnits) ||
+
+          // Mono virtual card payment (owner pushes payment using their own card)
+          (incoming().type == 'mono_pay'
+            && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && existsAfter(/databases/$(database)/documents/mono_authorizations/$(txId))
+            && getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.chargerUid == request.auth.uid
+            && getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.amountUnits == incoming().amountUnits
+            && get(/databases/$(database)/documents/mono_cards/$(getAfter(/databases/$(database)/documents/mono_authorizations/$(txId)).data.cardNumber)).data.uid == request.auth.uid
             && get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits >= incoming().amountUnits
             && getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits - incoming().amountUnits
             && getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits + incoming().amountUnits) ||
@@ -554,7 +579,22 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits >= incoming().amountUnits
             && getAfter(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().senderUid)).data.balanceUnits - incoming().amountUnits
             && getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor > get(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor
-            && getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.lastTxId == txId)
+            && getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.lastTxId == txId) ||
+
+          // Atomic Legal Wallet -> Recipient HHX Wallet transfer at exact reference FX rate
+          (incoming().type == 'legal_transfer'
+            && incoming().senderUid == request.auth.uid
+            && incoming().recipientUid != request.auth.uid
+            && exists(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid))
+            && exists(/databases/$(database)/documents/wallets/$(incoming().recipientUid))
+            && getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor < get(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor
+            && getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.lastTxId == txId
+            && isExactConversionDelta(
+              incoming().amountUnits,
+              get(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.currency,
+              get(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor - getAfter(/databases/$(database)/documents/legal_wallets/$(incoming().senderUid)).data.balanceMinor
+            )
+            && getAfter(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits == get(/databases/$(database)/documents/wallets/$(incoming().recipientUid)).data.balanceUnits + incoming().amountUnits)
         );
       allow update, delete: if false;
     }

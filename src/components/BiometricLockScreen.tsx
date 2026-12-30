@@ -64,8 +64,8 @@ export function BiometricLockScreen({
   };
 
   return (
-    <div className="fixed inset-0 z-[100] bg-black text-white flex flex-col items-center justify-center p-6">
-      <div className="w-full max-w-xs space-y-8 text-center">
+    <div className="fixed inset-0 z-[100] bg-black text-white flex flex-col items-center justify-center p-6 safe-top-pad safe-bottom-pad animate-fade-in">
+      <div className="w-full max-w-xs space-y-8 text-center animate-fade-up">
         <div className="flex flex-col items-center gap-3">
           <H7BrandMark size={48} />
           <div>

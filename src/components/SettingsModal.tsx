@@ -9,7 +9,6 @@ import {
   Landmark,
   Lock,
   LogOut,
-  Package,
   Settings,
   Smartphone,
   Vibrate,
@@ -38,7 +37,6 @@ import {
   isBiometricAvailable,
   registerBiometric,
 } from '../utils/biometrics';
-import { downloadH7SKERProjectZip } from '../utils/exportProjectZip';
 import {
   getSoundSettings,
   playErrorSound,
@@ -114,9 +112,6 @@ export function SettingsModal({
   const [pinDraft, setPinDraft] = useState('');
   const [pinStatus, setPinStatus] = useState<string | null>(null);
   const [savingPin, setSavingPin] = useState(false);
-
-  const [zipBusy, setZipBusy] = useState(false);
-  const [zipStatus, setZipStatus] = useState<string | null>(null);
 
   const [copiedHandle, setCopiedHandle] = useState(false);
 
@@ -216,21 +211,6 @@ export function SettingsModal({
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadZip = async () => {
-    setZipBusy(true);
-    setZipStatus(null);
-    try {
-      const res = await downloadH7SKERProjectZip();
-      playSuccessSound();
-      setZipStatus(`${res.fileCount} files · ${(res.sizeBytes / 1024).toFixed(0)} KB`);
-    } catch (err) {
-      playErrorSound();
-      setZipStatus(parseReadableError(err, 'ZIP failed'));
-    } finally {
-      setZipBusy(false);
-    }
-  };
-
   const handleCopyHandle = async () => {
     try {
       await navigator.clipboard.writeText(`@${username}`);
@@ -247,9 +227,9 @@ export function SettingsModal({
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad"
     >
-      <div className="w-full max-w-lg bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 space-y-6 animate-sheet-up max-h-[92vh] overflow-y-auto">
+      <div className="w-full max-w-lg bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-6 animate-sheet-up max-h-[92vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between sticky top-0 bg-white pb-3 border-b border-neutral-200 z-10">
           <div className="flex items-center gap-2.5">
@@ -375,7 +355,7 @@ export function SettingsModal({
               <div>
                 <div className="text-sm font-bold">{t.fingerprintLock}</div>
                 <div className="font-mono text-[10px] text-neutral-500 uppercase">
-                  {biometricEnabled ? t.active : bioAvailable ? t.sensorReady : t.deviceSensor}
+                  {biometricEnabled ? t.active : bioAvailable ? t.sensorReady : 'Use 4-digit PIN below if unavailable'}
                 </div>
               </div>
             </div>
@@ -581,28 +561,13 @@ export function SettingsModal({
           </div>
         </section>
 
-        {/* 6. Export CSV + Download APK-Ready ZIP */}
+        {/* 6. Export CSV Ledger */}
         <section className="space-y-2.5 pt-4 border-t border-neutral-200">
-          <button
-            type="button"
-            onClick={handleDownloadZip}
-            disabled={zipBusy}
-            className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-          >
-            <Package className="w-4 h-4" />
-            {zipBusy ? t.packingZip : t.downloadZip}
-          </button>
-          {zipStatus && (
-            <div className="text-center font-mono text-[11px] font-bold text-emerald-600">
-              {zipStatus}
-            </div>
-          )}
-
           <button
             type="button"
             onClick={handleExportCSV}
             disabled={transactions.length === 0}
-            className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-neutral-100 hover:bg-neutral-200 disabled:opacity-40 text-black text-xs font-bold cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2 py-3.5 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
           >
             <Download className="w-4 h-4" />
             {t.exportCsv}

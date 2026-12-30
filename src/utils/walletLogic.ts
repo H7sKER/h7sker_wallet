@@ -156,9 +156,14 @@ export function generateRedeemCode(): string {
   return `H7SK-${block()}-${block()}-${block()}`;
 }
 
-/** Auto-format redeem code input as H7SK-XXXX-XXXX-XXXX. */
+/** Auto-format or extract a redeem code (H7SK-XXXX-XXXX-XXXX) even from pasted text with spaces/words. */
 export function formatRedeemCodeInput(raw: string): string {
-  const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
+  const upper = raw.toUpperCase();
+  const match = upper.match(/H7SK[\s\-_]*([A-Z0-9]{4})[\s\-_]*([A-Z0-9]{4})[\s\-_]*([A-Z0-9]{4})/);
+  if (match) {
+    return `H7SK-${match[1]}-${match[2]}-${match[3]}`;
+  }
+  const cleaned = upper.replace(/[^A-Z0-9]/g, '').slice(0, 16);
   const parts: string[] = [];
   for (let i = 0; i < cleaned.length; i += 4) {
     parts.push(cleaned.slice(i, i + 4));
@@ -167,7 +172,51 @@ export function formatRedeemCodeInput(raw: string): string {
 }
 
 export function isValidRedeemCode(raw: string): boolean {
-  return REDEEM_CODE_REGEX.test(raw.trim().toUpperCase());
+  return REDEEM_CODE_REGEX.test(formatRedeemCodeInput(raw));
+}
+
+export interface ParsedQRPayment {
+  username: string;
+  amount?: string;
+  note?: string;
+  wallet?: 'coin' | 'legal';
+}
+
+/** Parse H7SKER payment QR payloads: h7sker://pay/@user?amount=10&note=Hi or plain @user. */
+export function parseQRPaymentPayload(raw: string): ParsedQRPayment | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  if (/^h7sker:\/\//i.test(trimmed)) {
+    try {
+      const normalized = trimmed.replace(/^h7sker:\/\//i, 'https://');
+      const url = new URL(normalized);
+      const rawUser = (url.pathname || url.hostname || '')
+        .replace(/^\/+/, '')
+        .replace(/^pay\/+/i, '')
+        .replace(/^@+/, '')
+        .split('/')[0];
+      const cleaned = normalizeUsername(rawUser);
+      if (validateUsername(cleaned)) return null;
+      const amount = url.searchParams.get('amount') ?? undefined;
+      const note = url.searchParams.get('note') ?? undefined;
+      const walletParam = url.searchParams.get('wallet');
+      const wallet = walletParam === 'legal' ? 'legal' : walletParam === 'coin' ? 'coin' : undefined;
+      return {
+        username: cleaned,
+        amount: amount && /^\d+(\.\d{1,2})?$/.test(amount) ? amount : undefined,
+        note: note ? note.slice(0, 140) : undefined,
+        wallet,
+      };
+    } catch {
+      // Fallback below
+    }
+  }
+
+  const handleMatch = trimmed.match(/@([a-zA-Z0-9_]{3,20})/);
+  const candidate = handleMatch ? handleMatch[1] : normalizeUsername(trimmed);
+  if (validateUsername(candidate)) return null;
+  return { username: candidate };
 }
 
 /** Deterministic unique transaction / notification ID (strictly ^[a-zA-Z0-9_-]+$). */
@@ -333,6 +382,42 @@ export function convertHHXToLegalMinor(hhxUnits: number, currency: DisplayCurren
   const safeUnits = Number.isFinite(hhxUnits) && hhxUnits > 0 ? Math.trunc(hhxUnits) : 0;
   const meta = LEGAL_CURRENCIES[currency];
   return Math.floor((safeUnits * HHX_TO_USD_CENTS * meta.fxRateX100) / 10000);
+}
+
+/** Compute an exact Legal Wallet debit + HHX credit pair that satisfies Firestore's isExactConversionDelta rule. */
+export function computeLegalTransferPair(
+  desiredLegalMinor: number,
+  maxLegalBalanceMinor: number,
+  currency: DisplayCurrency
+): { hhxUnits: number; exactLegalMinor: number } | null {
+  if (!Number.isFinite(desiredLegalMinor) || desiredLegalMinor <= 0) return null;
+  const meta = LEGAL_CURRENCIES[currency];
+  const denom = HHX_TO_USD_CENTS * meta.fxRateX100;
+  if (denom <= 0) return null;
+
+  let hhxUnits = Math.floor((Math.trunc(desiredLegalMinor) * 10000) / denom);
+  if (hhxUnits <= 0) {
+    hhxUnits = 1;
+  }
+  let exactLegalMinor = convertHHXToLegalMinor(hhxUnits, currency);
+  // Step up once if floor undershot and stays within balance
+  if (exactLegalMinor < desiredLegalMinor) {
+    const upUnits = hhxUnits + 1;
+    const upLegal = convertHHXToLegalMinor(upUnits, currency);
+    if (upLegal <= maxLegalBalanceMinor && upLegal <= desiredLegalMinor) {
+      hhxUnits = upUnits;
+      exactLegalMinor = upLegal;
+    }
+  }
+  // Ensure we never exceed available balance
+  while (hhxUnits > 0 && exactLegalMinor > maxLegalBalanceMinor) {
+    hhxUnits -= 1;
+    exactLegalMinor = convertHHXToLegalMinor(hhxUnits, currency);
+  }
+  if (hhxUnits <= 0 || exactLegalMinor <= 0 || exactLegalMinor > maxLegalBalanceMinor) {
+    return null;
+  }
+  return { hhxUnits, exactLegalMinor };
 }
 
 /** Value of exactly 1.00 HHX Coin in a target Legal currency. */

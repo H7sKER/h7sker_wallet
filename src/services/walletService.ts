@@ -26,11 +26,13 @@ import type {
 } from '../types/wallet';
 import {
   ADMIN_EMAIL,
+  computeLegalTransferPair,
   computeMonoAuthHash,
   convertHHXToLegalMinor,
   DEFAULT_CARD_DAILY_LIMIT_UNITS,
   formatHHX,
   formatLegalAmount,
+  formatRedeemCodeInput,
   generateCardCVV,
   generateCardExpiry,
   generateDocId,
@@ -214,6 +216,37 @@ export async function searchUsersByUsername(
   }
 }
 
+/** Exact username lookup used after scanning a QR code from another phone. */
+export async function lookupUserByExactUsername(
+  rawUsername: string
+): Promise<PublicProfileDoc | null> {
+  const clean = normalizeUsername(rawUsername);
+  if (validateUsername(clean)) return null;
+  try {
+    const lockSnap = await getDoc(doc(db, 'usernames', clean.toLowerCase()));
+    if (!lockSnap.exists()) return null;
+    const lock = lockSnap.data() as {
+      uid: string;
+      username: string;
+      usernameLower: string;
+      displayName: string;
+      initials: string;
+      createdAt: Timestamp;
+    };
+    return {
+      uid: lock.uid,
+      username: lock.username,
+      usernameLower: lock.usernameLower,
+      displayName: lock.displayName,
+      initials: lock.initials,
+      createdAt: lock.createdAt,
+      updatedAt: lock.createdAt,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'usernames/' + clean.toLowerCase());
+  }
+}
+
 /** Fetch user's sent + received transactions (merged & sorted newest first). */
 export async function fetchUserTransactions(uid: string): Promise<TransactionDoc[]> {
   try {
@@ -335,7 +368,7 @@ export async function sendHHXTransfer(params: {
 
 /** Preview a Play Store-style redeem voucher before confirming claim. */
 export async function previewRedeemCode(rawCode: string): Promise<RedeemCodeDoc> {
-  const code = rawCode.trim().toUpperCase();
+  const code = formatRedeemCodeInput(rawCode);
   if (!isValidRedeemCode(code)) {
     throw new Error('Enter a valid code formatted as H7SK-XXXX-XXXX-XXXX.');
   }
@@ -372,7 +405,7 @@ export async function redeemHHXCode(params: {
   username: string;
   rawCode: string;
 }): Promise<{ txId: string; amountUnits: number; code: string }> {
-  const code = params.rawCode.trim().toUpperCase();
+  const code = formatRedeemCodeInput(params.rawCode);
   if (!isValidRedeemCode(code)) {
     throw new Error('Enter a valid code formatted as H7SK-XXXX-XXXX-XXXX.');
   }
@@ -840,6 +873,237 @@ export async function convertHHXToLegal(params: {
       throw err;
     }
     handleFirestoreError(err, OperationType.WRITE, 'legal_wallets/' + params.uid);
+  }
+}
+
+/** Atomic transfer FROM the sender's Legal Wallet TO a recipient's HHX Coin Wallet at exact FX rate. */
+export async function sendLegalWalletTransfer(params: {
+  senderUid: string;
+  senderUsername: string;
+  recipientUid: string;
+  recipientUsername: string;
+  desiredLegalMinor: number;
+  note: string;
+}): Promise<{ txId: string; legalDebitedMinor: number; hhxCreditedUnits: number; currency: LegalCurrency }> {
+  const txId = generateDocId('tx');
+  const notifId = generateDocId('ntf');
+  const cleanNote = params.note.trim().slice(0, 120);
+
+  const senderLegalRef = doc(db, 'legal_wallets', params.senderUid);
+  const recipientWalletRef = doc(db, 'wallets', params.recipientUid);
+  const txRef = doc(db, 'transactions', txId);
+  const notifRef = doc(db, 'notifications', notifId);
+
+  try {
+    let legalDebitedMinor = 0;
+    let hhxCreditedUnits = 0;
+    let currency: LegalCurrency = 'USD';
+
+    await runTransaction(db, async (tx) => {
+      const [legalSnap, recipientSnap] = await Promise.all([
+        tx.get(senderLegalRef),
+        tx.get(recipientWalletRef),
+      ]);
+
+      if (!legalSnap.exists()) throw new Error('Create a Legal Wallet in Settings first.');
+      if (!recipientSnap.exists()) throw new Error('Recipient wallet not found.');
+
+      const legal = legalSnap.data() as LegalWalletDoc;
+      const recipientWallet = recipientSnap.data() as WalletDoc;
+      currency = legal.currency;
+
+      const pair = computeLegalTransferPair(params.desiredLegalMinor, legal.balanceMinor, legal.currency);
+      if (!pair) {
+        throw new Error(`Insufficient ${legal.currency} Legal Wallet balance.`);
+      }
+
+      legalDebitedMinor = pair.exactLegalMinor;
+      hhxCreditedUnits = pair.hhxUnits;
+      const now = serverTimestamp();
+
+      tx.update(senderLegalRef, {
+        balanceMinor: legal.balanceMinor - legalDebitedMinor,
+        lastTxId: txId,
+        updatedAt: now,
+      });
+
+      tx.update(recipientWalletRef, {
+        balanceUnits: recipientWallet.balanceUnits + hhxCreditedUnits,
+        totalReceivedUnits: recipientWallet.totalReceivedUnits + hhxCreditedUnits,
+        lastTxId: txId,
+        updatedAt: now,
+      });
+
+      const formattedFiat = formatLegalAmount(legalDebitedMinor, legal.currency);
+
+      tx.set(txRef, {
+        txId,
+        type: 'legal_transfer',
+        senderUid: params.senderUid,
+        senderUsername: params.senderUsername,
+        recipientUid: params.recipientUid,
+        recipientUsername: recipientWallet.username || params.recipientUsername,
+        amountUnits: hhxCreditedUnits,
+        note: cleanNote
+          ? `[${legal.currency} ${formattedFiat}] ${cleanNote}`.slice(0, 160)
+          : `Paid from Legal Wallet (${formattedFiat} ${legal.currency})`,
+        redeemCode: '',
+        cardLast4: '',
+        createdAt: now,
+      });
+
+      tx.set(notifRef, {
+        notifId,
+        recipientUid: params.recipientUid,
+        type: 'received',
+        title: `Received Ħ ${formatHHX(hhxCreditedUnits)} HHX`,
+        message: `@${params.senderUsername} paid you ${formattedFiat} ${legal.currency} via Legal Wallet.`,
+        amountUnits: hhxCreditedUnits,
+        counterpartyUsername: params.senderUsername,
+        txId,
+        read: false,
+        createdAt: now,
+      });
+    });
+
+    return { txId, legalDebitedMinor, hhxCreditedUnits, currency };
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('Insufficient') ||
+        err.message.includes('Legal Wallet') ||
+        err.message.includes('not found'))
+    ) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, 'transactions/' + txId);
+  }
+}
+
+/** Atomic push payment using the sender's own H7SKER Mono virtual card (verified via SHA-256 hash proof). */
+export async function payWithOwnMonoCard(params: {
+  senderUid: string;
+  senderUsername: string;
+  recipientUid: string;
+  recipientUsername: string;
+  cardNumber: string;
+  expiry: string;
+  cvv: string;
+  amountUnits: number;
+  note: string;
+}): Promise<{ txId: string; cardLast4: string }> {
+  const txId = generateDocId('tx');
+  const notifId = generateDocId('ntf');
+  const cleanNote = params.note.trim().slice(0, 140);
+  const cardLast4 = params.cardNumber.slice(-4);
+  const authHash = await computeMonoAuthHash(params.cardNumber, params.expiry, params.cvv);
+
+  const cardRef = doc(db, 'mono_cards', params.cardNumber);
+  const authRef = doc(db, 'mono_authorizations', txId);
+  const senderWalletRef = doc(db, 'wallets', params.senderUid);
+  const recipientWalletRef = doc(db, 'wallets', params.recipientUid);
+  const txRef = doc(db, 'transactions', txId);
+  const notifRef = doc(db, 'notifications', notifId);
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const [cardSnap, senderSnap, recipientSnap] = await Promise.all([
+        tx.get(cardRef),
+        tx.get(senderWalletRef),
+        tx.get(recipientWalletRef),
+      ]);
+
+      if (!cardSnap.exists()) throw new Error('Your Mono card could not be found.');
+      const card = cardSnap.data() as MonoCardDoc;
+      if (card.uid !== params.senderUid) {
+        throw new Error('Selected Mono card does not belong to this account.');
+      }
+      if (card.frozen) {
+        throw new Error('Your Mono card is frozen. Unfreeze it in Mono tab to pay.');
+      }
+      if (card.authHash !== authHash) {
+        throw new Error('Incorrect CVV or expiry for your Mono card.');
+      }
+      if (params.amountUnits > card.dailyLimitUnits) {
+        throw new Error(`Amount exceeds your Mono card limit of Ħ ${formatHHX(card.dailyLimitUnits)} HHX.`);
+      }
+      if (!senderSnap.exists()) throw new Error('Your wallet could not be loaded.');
+      if (!recipientSnap.exists()) throw new Error('Recipient wallet not found.');
+
+      const senderWallet = senderSnap.data() as WalletDoc;
+      const recipientWallet = recipientSnap.data() as WalletDoc;
+
+      if (senderWallet.balanceUnits < params.amountUnits) {
+        throw new Error(`Insufficient balance. Available: Ħ ${formatHHX(senderWallet.balanceUnits)} HHX.`);
+      }
+
+      const now = serverTimestamp();
+
+      tx.set(authRef, {
+        txId,
+        cardNumber: params.cardNumber,
+        authHash,
+        chargerUid: params.senderUid,
+        amountUnits: params.amountUnits,
+        createdAt: now,
+      });
+
+      tx.update(senderWalletRef, {
+        balanceUnits: senderWallet.balanceUnits - params.amountUnits,
+        totalSentUnits: senderWallet.totalSentUnits + params.amountUnits,
+        lastTxId: txId,
+        updatedAt: now,
+      });
+
+      tx.update(recipientWalletRef, {
+        balanceUnits: recipientWallet.balanceUnits + params.amountUnits,
+        totalReceivedUnits: recipientWallet.totalReceivedUnits + params.amountUnits,
+        lastTxId: txId,
+        updatedAt: now,
+      });
+
+      tx.set(txRef, {
+        txId,
+        type: 'mono_pay',
+        senderUid: params.senderUid,
+        senderUsername: params.senderUsername,
+        recipientUid: params.recipientUid,
+        recipientUsername: recipientWallet.username || params.recipientUsername,
+        amountUnits: params.amountUnits,
+        note: cleanNote || `Paid via Mono Card ••${cardLast4}`,
+        redeemCode: '',
+        cardLast4,
+        createdAt: now,
+      });
+
+      tx.set(notifRef, {
+        notifId,
+        recipientUid: params.recipientUid,
+        type: 'mono_received',
+        title: `Paid Ħ ${formatHHX(params.amountUnits)} HHX`,
+        message: `@${params.senderUsername} paid you using H7SKER Mono ••${cardLast4}.`,
+        amountUnits: params.amountUnits,
+        counterpartyUsername: params.senderUsername,
+        txId,
+        read: false,
+        createdAt: now,
+      });
+    });
+
+    return { txId, cardLast4 };
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('Mono card') ||
+        err.message.includes('frozen') ||
+        err.message.includes('Incorrect CVV') ||
+        err.message.includes('limit') ||
+        err.message.includes('Insufficient') ||
+        err.message.includes('not found'))
+    ) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, 'mono_authorizations/' + txId);
   }
 }
 

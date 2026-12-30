@@ -24,7 +24,7 @@ export function ReceiveBanner({
     <div
       role="status"
       aria-live="assertive"
-      className="fixed top-4 left-1/2 -translate-x-1/2 z-50 w-[calc(100%-24px)] max-w-lg animate-banner-in"
+      className="fixed top-[calc(0.75rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-50 w-[calc(100%-24px)] max-w-lg animate-banner-in"
     >
       <div className="bg-black text-white rounded-2xl border border-white/20 shadow-2xl shadow-black/70 p-4 flex items-start gap-3.5">
         <div className="w-11 h-11 rounded-xl bg-white text-black flex items-center justify-center shrink-0">
@@ -110,7 +110,7 @@ export function NotificationDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-xs">
-      <div className="w-full max-w-md bg-white text-black h-full flex flex-col">
+      <div className="w-full max-w-md bg-white text-black h-full flex flex-col safe-top-pad safe-bottom-pad">
         <div className="px-6 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <Bell className="w-5 h-5" />

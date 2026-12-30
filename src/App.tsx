@@ -2,11 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import {
+  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithCredential,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
@@ -68,7 +73,7 @@ import { LEGAL_CURRENCIES, type DisplayCurrency } from './utils/walletLogic';
 import { getBiometricState } from './utils/biometrics';
 import { playReceiveChime, playTap } from './utils/sound';
 import { AdminView } from './components/AdminView';
-import { AuthScreen, OnboardingScreen } from './components/AuthScreen';
+import { AuthScreen, EmailVerificationScreen, OnboardingScreen } from './components/AuthScreen';
 import { BiometricLockScreen } from './components/BiometricLockScreen';
 import { CardView } from './components/CardView';
 import { ConvertModal } from './components/ConvertModal';
@@ -89,6 +94,9 @@ function H7SKERApp() {
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   const [profileLoading, setProfileLoading] = useState(false);
   const [userDoc, setUserDoc] = useState<UserDoc | null>(null);
@@ -189,6 +197,33 @@ function H7SKERApp() {
         setIsAdmin(adminFlag);
 
         if (!uSnap.exists()) {
+          // If this user signed up with Email/Password and just verified, auto-claim their handle
+          const isPasswordUser = user.providerData.some((p) => p.providerId === 'password');
+          if (user.emailVerified && isPasswordUser && user.email) {
+            try {
+              const rawPending = localStorage.getItem(`h7sker_pending_signup_${user.uid}`);
+              if (rawPending) {
+                const pending = JSON.parse(rawPending) as { displayName?: string; username?: string };
+                if (pending.displayName && pending.username) {
+                  const created = await createWalletAccount({
+                    uid: user.uid,
+                    email: user.email,
+                    displayName: pending.displayName,
+                    rawUsername: pending.username,
+                  });
+                  localStorage.removeItem(`h7sker_pending_signup_${user.uid}`);
+                  setUserDoc(created.user);
+                  setWallet(created.wallet);
+                  setPrivateCard(created.privateCard);
+                  setOnboarding(false);
+                  await loadUserTransactions(user.uid);
+                  return;
+                }
+              }
+            } catch (autoErr) {
+              setOnboardingError(parseReadableError(autoErr, 'Please confirm your @username to finish setup.'));
+            }
+          }
           setUserDoc(null);
           setWallet(null);
           setLegalWallet(null);
@@ -224,6 +259,8 @@ function H7SKERApp() {
       setOnboarding(false);
       setAccountLoadError(null);
       setSyncError(null);
+      setVerifyMessage(null);
+      setVerifyError(null);
       setTransactions([]);
       setNotifications([]);
       setActiveBanner(null);
@@ -231,6 +268,11 @@ function H7SKERApp() {
       lockCheckedRef.current = false;
       seenNotifIdsRef.current.clear();
       initialNotifLoadRef.current = true;
+      return;
+    }
+    const isPasswordOnly = fbUser.providerData.some((p) => p.providerId === 'password');
+    if (!fbUser.emailVerified && isPasswordOnly) {
+      setProfileLoading(false);
       return;
     }
     loadUserAccount(fbUser);
@@ -392,6 +434,94 @@ function H7SKERApp() {
     }
   };
 
+  const handleEmailLogin = async (email: string, password: string) => {
+    setSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      setAuthError(parseReadableError(err, 'Unable to sign in.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleEmailSignup = async (params: {
+    displayName: string;
+    username: string;
+    email: string;
+    password: string;
+  }) => {
+    setSigningIn(true);
+    setAuthError(null);
+    setVerifyMessage(null);
+    setVerifyError(null);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, params.email, params.password);
+      await updateProfile(cred.user, { displayName: params.displayName }).catch(() => {});
+      try {
+        localStorage.setItem(
+          `h7sker_pending_signup_${cred.user.uid}`,
+          JSON.stringify({ displayName: params.displayName, username: params.username })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      await sendEmailVerification(cred.user);
+      setVerifyMessage('Verification link sent. Check your inbox (and spam folder).');
+    } catch (err) {
+      setAuthError(parseReadableError(err, 'Unable to create account.'));
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleForgotPassword = async (email: string): Promise<string> => {
+    try {
+      await sendPasswordResetEmail(auth, email);
+      return `Password reset link sent to ${email}.`;
+    } catch (err) {
+      throw new Error(parseReadableError(err, 'Could not send reset email.'));
+    }
+  };
+
+  const handleCheckEmailVerified = async () => {
+    if (!fbUser) return;
+    setVerifyBusy(true);
+    setVerifyError(null);
+    setVerifyMessage(null);
+    try {
+      await fbUser.reload();
+      await fbUser.getIdToken(true);
+      const refreshed = auth.currentUser;
+      if (!refreshed || !refreshed.emailVerified) {
+        setVerifyError('Email is not verified yet. Open the link in your inbox, then try again.');
+        return;
+      }
+      setFbUser(refreshed);
+      await loadUserAccount(refreshed);
+    } catch (err) {
+      setVerifyError(parseReadableError(err, 'Verification check failed.'));
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!fbUser) return;
+    setVerifyBusy(true);
+    setVerifyError(null);
+    setVerifyMessage(null);
+    try {
+      await sendEmailVerification(fbUser);
+      setVerifyMessage('A fresh verification link has been sent to your email.');
+    } catch (err) {
+      setVerifyError(parseReadableError(err, 'Please wait a moment before resending.'));
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
   const handleSignOut = async () => {
     await signOut(auth);
     setView('overview');
@@ -458,8 +588,30 @@ function H7SKERApp() {
         onChangeLanguage={setLanguage}
         t={t}
         onGoogleSignIn={handleGoogleSignIn}
+        onEmailLogin={handleEmailLogin}
+        onEmailSignup={handleEmailSignup}
+        onForgotPassword={handleForgotPassword}
         signingIn={signingIn}
         error={authError}
+      />
+    );
+  }
+
+  const needsEmailVerification =
+    !fbUser.emailVerified && fbUser.providerData.some((p) => p.providerId === 'password');
+
+  if (needsEmailVerification) {
+    return (
+      <EmailVerificationScreen
+        email={fbUser.email ?? ''}
+        language={language}
+        onChangeLanguage={setLanguage}
+        busy={verifyBusy}
+        message={verifyMessage}
+        error={verifyError}
+        onCheckVerified={handleCheckEmailVerified}
+        onResendEmail={handleResendVerification}
+        onSignOut={handleSignOut}
       />
     );
   }
@@ -567,7 +719,7 @@ function H7SKERApp() {
       )}
 
       {/* Desktop Pure Black Sidebar */}
-      <aside className="hidden lg:flex flex-col w-64 shrink-0 bg-neutral-950 border-r border-white/10 p-5 justify-between sticky top-0 h-screen">
+      <aside className="hidden lg:flex flex-col w-64 shrink-0 bg-neutral-950 border-r border-white/10 p-5 safe-top-pad safe-bottom-pad justify-between sticky top-0 h-screen">
         <div className="space-y-8">
           <div className="flex items-center gap-2.5 px-2">
             <H7BrandMark size={32} />
@@ -638,8 +790,9 @@ function H7SKERApp() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-10">
-        <header className="sticky top-0 z-30 h-16 px-4 sm:px-8 bg-black/90 backdrop-blur-md border-b border-white/10 flex items-center justify-between gap-4">
+      <div className="flex-1 flex flex-col min-w-0 pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-10">
+        <header className="sticky top-0 z-30 safe-top-pad bg-black/95 backdrop-blur-md border-b border-white/10">
+          <div className="h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="lg:hidden shrink-0">
               <H7BrandMark size={28} />
@@ -692,6 +845,7 @@ function H7SKERApp() {
               )}
             </button>
           </div>
+          </div>
         </header>
 
         <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-8 py-6 sm:py-8">
@@ -739,11 +893,14 @@ function H7SKERApp() {
               currentUid={userDoc.uid}
               currentUsername={userDoc.username}
               wallet={wallet}
+              legalWallet={legalWallet}
+              ownCard={privateCard}
               transactions={transactions}
               currency={currency}
               pinHash={pinHash}
               preselectedRecipient={quickSendTarget}
               onClearPreselected={() => setQuickSendTarget(null)}
+              onOpenSettingsModal={() => setSettingsModalOpen(true)}
               onSuccess={() => loadUserTransactions(userDoc.uid)}
             />
           )}
@@ -786,10 +943,13 @@ function H7SKERApp() {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-neutral-950/95 backdrop-blur-md border-t border-white/10 grid ${
-          isAdmin ? 'grid-cols-6' : 'grid-cols-5'
-        } items-center`}
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-neutral-950/95 backdrop-blur-md border-t border-white/10 safe-bottom-pad"
       >
+        <div
+          className={`h-16 grid ${
+            isAdmin ? 'grid-cols-6' : 'grid-cols-5'
+          } items-center`}
+        >
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = view === item.id;
@@ -801,15 +961,16 @@ function H7SKERApp() {
                 playTap();
                 setView(item.id);
               }}
-              className={`flex flex-col items-center justify-center h-full gap-1 text-[10px] font-bold transition-colors cursor-pointer ${
+              className={`flex flex-col items-center justify-center h-full gap-1 text-[10px] font-bold transition-all active:scale-95 cursor-pointer ${
                 active ? 'text-white' : 'text-neutral-500'
               }`}
             >
-              <Icon className="w-5 h-5" />
+              <Icon className={`w-5 h-5 transition-transform ${active ? 'scale-105' : ''}`} />
               <span className="truncate max-w-full px-1">{item.label}</span>
             </button>
           );
         })}
+        </div>
       </nav>
 
       <NotificationDrawer

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type ClipboardEvent, type FormEvent } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -16,6 +16,7 @@ import {
   formatFiat,
   formatHHX,
   formatRedeemCodeInput,
+  isValidRedeemCode,
   type DisplayCurrency,
 } from '../utils/walletLogic';
 import { playErrorSound, playRedeemSound, playSuccessSound, playTap } from '../utils/sound';
@@ -47,7 +48,7 @@ const CONFETTI_PIECES = [
   { left: '80%', color: '#737373', delay: '150ms' },
 ];
 
-/** Play Store-style Redeem Code Sheet in strict pure Black & White. */
+/** Play Store-style Redeem Code Sheet in pure Black & White with smart paste & always-visible Redeem button. */
 export function RedeemModal({
   open,
   uid,
@@ -69,6 +70,9 @@ export function RedeemModal({
 
   if (!open) return null;
 
+  const formattedCode = formatRedeemCodeInput(codeInput);
+  const codeReady = isValidRedeemCode(formattedCode);
+
   const resetAndClose = () => {
     setStep('enter');
     setCodeInput('');
@@ -79,26 +83,53 @@ export function RedeemModal({
     onClose();
   };
 
-  const handlePaste = async () => {
+  const applyRawCode = (raw: string) => {
+    const formatted = formatRedeemCodeInput(raw);
+    setCodeInput(formatted);
+    setError(null);
+    return formatted;
+  };
+
+  const handlePasteButton = async () => {
     try {
       const text = await navigator.clipboard.readText();
       if (text) {
         playTap();
-        setCodeInput(formatRedeemCodeInput(text));
-        setError(null);
+        const formatted = applyRawCode(text);
+        if (!isValidRedeemCode(formatted)) {
+          setError('Pasted text does not match H7SK-XXXX-XXXX-XXXX.');
+        }
+      } else {
+        setError('Clipboard is empty.');
       }
     } catch {
       playErrorSound();
-      setError('Clipboard unavailable.');
+      setError('Long-press inside the box to paste your code.');
     }
+  };
+
+  const handleInputPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData('text') ?? '';
+    if (!pasted) return;
+    e.preventDefault();
+    playTap();
+    applyRawCode(pasted);
   };
 
   const handleVerify = async (e: FormEvent) => {
     e.preventDefault();
+    const cleaned = formatRedeemCodeInput(codeInput);
+    setCodeInput(cleaned);
+    if (!isValidRedeemCode(cleaned)) {
+      playErrorSound();
+      setError('Enter a full code formatted as H7SK-XXXX-XXXX-XXXX.');
+      return;
+    }
+
     setError(null);
     setLoading(true);
     try {
-      const found = await previewRedeemCode(codeInput);
+      const found = await previewRedeemCode(cleaned);
       playSuccessSound();
       setPreview(found);
       setStep('confirm');
@@ -150,9 +181,9 @@ export function RedeemModal({
       role="dialog"
       aria-modal="true"
       aria-label="Redeem Code"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad"
     >
-      <div className="relative w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl overflow-hidden animate-sheet-up">
+      <div className="relative w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl overflow-hidden animate-sheet-up safe-bottom-pad">
         <div className="px-6 pt-5 pb-4 border-b border-neutral-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-black text-white flex items-center justify-center">
@@ -174,10 +205,12 @@ export function RedeemModal({
         </div>
 
         {step === 'enter' && (
-          <form onSubmit={handleVerify} className="p-6 space-y-5">
+          <form onSubmit={handleVerify} className="p-6 space-y-4">
             <div className="bg-black text-white rounded-2xl p-5 flex items-center justify-between gap-4">
               <div className="space-y-0.5">
-                <div className="text-[11px] font-medium text-neutral-400 uppercase tracking-wider">H7SKER Voucher</div>
+                <div className="text-[11px] font-medium text-neutral-400 uppercase tracking-wider">
+                  H7SKER Voucher
+                </div>
                 <div className="font-display font-bold text-lg tracking-tight">Claim HHX</div>
               </div>
               <div className="w-12 h-12 rounded-xl bg-white text-black flex items-center justify-center shrink-0">
@@ -190,29 +223,54 @@ export function RedeemModal({
                 <label htmlFor="modal-redeem-input" className="text-xs font-semibold text-neutral-600">
                   Voucher code
                 </label>
-                <button
-                  type="button"
-                  onClick={handlePaste}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-black hover:text-neutral-600 cursor-pointer"
-                >
-                  <ClipboardPaste className="w-3.5 h-3.5" />
-                  Paste
-                </button>
+                <div className="flex items-center gap-2.5">
+                  {codeInput && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playTap();
+                        setCodeInput('');
+                        setError(null);
+                      }}
+                      className="text-xs font-bold text-neutral-400 hover:text-black cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handlePasteButton}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-black hover:text-neutral-600 cursor-pointer"
+                  >
+                    <ClipboardPaste className="w-3.5 h-3.5" />
+                    Paste
+                  </button>
+                </div>
               </div>
               <input
                 id="modal-redeem-input"
                 type="text"
                 value={codeInput}
-                onChange={(e) => {
-                  setCodeInput(formatRedeemCodeInput(e.target.value));
-                  setError(null);
-                }}
+                onChange={(e) => applyRawCode(e.target.value)}
+                onPaste={handleInputPaste}
                 placeholder="H7SK-XXXX-XXXX-XXXX"
-                maxLength={19}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
                 autoFocus
-                required
-                className="w-full px-4 py-4 rounded-xl bg-neutral-100 text-black placeholder:text-neutral-400 border-2 border-transparent focus:border-black focus:bg-white outline-none font-mono text-lg font-bold tracking-[0.12em] text-center uppercase transition-colors"
+                className={`w-full px-4 py-4 rounded-xl bg-neutral-100 text-black placeholder:text-neutral-400 border-2 outline-none font-mono text-base sm:text-lg font-bold tracking-[0.1em] text-center uppercase transition-colors ${
+                  codeReady
+                    ? 'border-emerald-500 bg-white'
+                    : 'border-transparent focus:border-black focus:bg-white'
+                }`}
               />
+              {codeReady && (
+                <div className="flex items-center justify-center gap-1 text-[11px] font-mono font-bold text-emerald-600">
+                  <Check className="w-3.5 h-3.5" />
+                  Code format ready — tap Redeem
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-2 text-xs text-neutral-600 bg-neutral-100 rounded-xl px-3.5 py-2.5">
@@ -230,10 +288,14 @@ export function RedeemModal({
 
             <button
               type="submit"
-              disabled={loading || codeInput.length < 19}
-              className="w-full py-3.5 px-5 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-35 text-white font-bold text-sm transition-colors cursor-pointer"
+              disabled={loading}
+              className={`w-full py-3.5 px-5 rounded-xl font-bold text-sm transition-all cursor-pointer active:scale-[0.98] ${
+                codeReady
+                  ? 'bg-black hover:bg-neutral-800 text-white shadow-lg shadow-black/20'
+                  : 'bg-neutral-900 hover:bg-black text-white/90'
+              } disabled:opacity-50`}
             >
-              {loading ? 'Verifying...' : 'Redeem'}
+              {loading ? 'Verifying...' : 'Redeem Code'}
             </button>
           </form>
         )}
@@ -293,7 +355,7 @@ export function RedeemModal({
                 type="button"
                 onClick={handleConfirmClaim}
                 disabled={loading}
-                className="py-3 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-50 text-white font-bold text-sm cursor-pointer"
+                className="py-3 rounded-xl bg-black hover:bg-neutral-800 disabled:opacity-50 text-white font-bold text-sm cursor-pointer active:scale-[0.98]"
               >
                 {loading ? 'Adding...' : 'Confirm'}
               </button>

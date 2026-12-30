@@ -6,6 +6,7 @@ import {
   Check,
   Copy,
   CreditCard,
+  Landmark,
   Search,
   Ticket,
   X,
@@ -38,8 +39,8 @@ export function HistoryView({ currentUid, transactions, currency, loading }: His
       if (filter === 'sent' && (isIncoming || isConvert)) return false;
       if (filter === 'received' && !isIncoming) return false;
       if (filter === 'redeem' && tx.type !== 'redeem') return false;
-      if (filter === 'mono' && tx.type !== 'mono_charge') return false;
-      if (filter === 'convert' && !isConvert) return false;
+      if (filter === 'mono' && tx.type !== 'mono_charge' && tx.type !== 'mono_pay') return false;
+      if (filter === 'convert' && !isConvert && tx.type !== 'legal_transfer') return false;
       if (!q) return true;
       return (
         tx.txId.toLowerCase().includes(q) ||
@@ -65,6 +66,8 @@ export function HistoryView({ currentUid, transactions, currency, loading }: His
   const getTypeLabel = (tx: TransactionDoc, isIncoming: boolean): string => {
     if (tx.type === 'redeem') return 'Redeem';
     if (tx.type === 'convert') return 'Convert';
+    if (tx.type === 'legal_transfer') return isIncoming ? 'Legal Received' : 'Legal Sent';
+    if (tx.type === 'mono_pay') return isIncoming ? 'Mono Paid In' : 'Mono Pay';
     if (tx.type === 'mono_charge') return isIncoming ? 'Mono Load' : 'Mono Charge';
     if (tx.type === 'admin_credit') return 'Credit';
     if (tx.type === 'admin_debit') return 'Debit';
@@ -72,7 +75,7 @@ export function HistoryView({ currentUid, transactions, currency, loading }: His
   };
 
   return (
-    <div className="bg-white text-black rounded-3xl p-6 sm:p-8 space-y-6">
+    <div className="bg-white text-black rounded-3xl p-6 sm:p-8 space-y-6 animate-fade-up">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <h2 className="font-display text-2xl font-extrabold tracking-tight">Ledger</h2>
 
@@ -156,7 +159,9 @@ export function HistoryView({ currentUid, transactions, currency, loading }: His
                       <Ticket className="w-4 h-4" />
                     ) : isConvert ? (
                       <ArrowLeftRight className="w-4 h-4" />
-                    ) : tx.type === 'mono_charge' ? (
+                    ) : tx.type === 'legal_transfer' ? (
+                      <Landmark className="w-4 h-4" />
+                    ) : tx.type === 'mono_charge' || tx.type === 'mono_pay' ? (
                       <CreditCard className="w-4 h-4" />
                     ) : isIncoming ? (
                       <ArrowDownLeft className="w-4 h-4" />
@@ -196,8 +201,8 @@ export function HistoryView({ currentUid, transactions, currency, loading }: His
       )}
 
       {selectedTx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md bg-white text-black rounded-3xl p-6 space-y-5 animate-sheet-up">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad">
+          <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] space-y-5 animate-sheet-up max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg font-bold">Receipt</h3>
               <button

@@ -118,7 +118,7 @@ export function OverviewView({
   const legalRate = legalWallet ? getOneHHXRate(legalWallet.currency) : 0.78;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-up">
       {/* Dual Wallet Switcher Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex items-center p-1 rounded-2xl bg-neutral-900 border border-white/10">
@@ -526,7 +526,9 @@ export function OverviewView({
                           <Ticket className="w-4 h-4" />
                         ) : isConvert ? (
                           <ArrowLeftRight className="w-4 h-4" />
-                        ) : tx.type === 'mono_charge' ? (
+                        ) : tx.type === 'legal_transfer' ? (
+                          <Landmark className="w-4 h-4" />
+                        ) : tx.type === 'mono_charge' || tx.type === 'mono_pay' ? (
                           <CreditCard className="w-4 h-4" />
                         ) : isIncoming ? (
                           <ArrowDownLeft className="w-4 h-4" />
@@ -540,13 +542,21 @@ export function OverviewView({
                             ? 'Redeem'
                             : isConvert
                               ? 'Convert'
-                              : tx.type === 'mono_charge'
+                              : tx.type === 'legal_transfer'
                                 ? isIncoming
-                                  ? 'Mono Load'
-                                  : 'Mono Charge'
-                                : isIncoming
-                                  ? `@${tx.senderUsername}`
-                                  : `@${tx.recipientUsername}`}
+                                  ? `Legal · @${tx.senderUsername}`
+                                  : `Legal · @${tx.recipientUsername}`
+                                : tx.type === 'mono_pay'
+                                  ? isIncoming
+                                    ? `Mono · @${tx.senderUsername}`
+                                    : `Mono Pay · @${tx.recipientUsername}`
+                                  : tx.type === 'mono_charge'
+                                    ? isIncoming
+                                      ? 'Mono Load'
+                                      : 'Mono Charge'
+                                    : isIncoming
+                                      ? `@${tx.senderUsername}`
+                                      : `@${tx.recipientUsername}`}
                         </div>
                         <div className="text-[11px] font-mono text-neutral-400">
                           {formatTimestamp(tx.createdAt)}

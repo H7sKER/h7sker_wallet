@@ -93,9 +93,9 @@ export function ConvertModal({
       role="dialog"
       aria-modal="true"
       aria-label="Convert HHX to Legal Wallet"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/85 backdrop-blur-sm p-0 sm:p-4 safe-top-pad"
     >
-      <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl overflow-hidden animate-sheet-up">
+      <div className="w-full max-w-md bg-white text-black rounded-t-3xl sm:rounded-3xl overflow-hidden animate-sheet-up pb-[env(safe-area-inset-bottom)] max-h-[92vh] overflow-y-auto">
         <div className="px-6 pt-5 pb-4 border-b border-neutral-200 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-black text-white flex items-center justify-center">
